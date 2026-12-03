@@ -60,4 +60,7 @@ recommendation are in [`RESEARCH.md`](RESEARCH.md).
 
 Short version: technically plausible as a private, radio-assisted
 interoperability project; not advisable as a distributable native client without
-Yaesu's permission and legal review.
+Yaesu's permission and legal review. A software-only listener is not feasible
+with the currently available FT-70D, because WIRES-X node registration/activation
+requires node-capable hardware (PDN radio or HRI-200) and there is no
+listener-only account. See `RESEARCH.md` §3.6 and §7.1.

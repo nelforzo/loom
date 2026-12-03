@@ -24,11 +24,19 @@ the radio continues to handle AMBE encoding/decoding. That avoids the DVSI codec
 licensing problem, which would otherwise be a hard blocker for a listen-only
 client with no radio attached.
 
-**Recommendation:** conditional **go** for a private, personal interoperability
-proof of concept; **no-go** for a distributable native client without written
-permission from Yaesu and legal review. For an immediate usable solution, a
-Wine/VM wrapper around the official client is far cheaper than a native
-implementation.
+**With only an FT-70D, the no-hardware goal is not achievable.** The FT-70D can
+*access* WIRES-X through a local node over RF, but it cannot act as a node: it
+is not PDN-capable and has no data jack for an HRI-200. No supported WIRES-X
+registration/activation path exists without node-capable hardware, and no
+listener-only account was found. Software-only WIRES-X listening is therefore
+blocked by identity, before the AMBE codec question is even reached.
+
+**Recommendation:** conditional **go** for a private, personal
+radio-assisted interoperability proof of concept; **no-go** for a distributable
+native client without written permission from Yaesu and legal review; **no-go**
+for a true software-only WIRES-X listener with the current hardware. The realistic
+software-only option is a native client for the open **YSF** network, or a Mac
+player for a WIRES-X room streamed by a cooperative node operator.
 
 ---
 
@@ -151,6 +159,31 @@ A separate signal: the community Wine-on-Pi project patches `msgsm32.acm`
 audio path (news/voice memos, announcements, or analog compatibility) uses GSM,
 not AMBE. This should be mapped before designing the audio pipeline.
 
+### 3.6 The FT-70D in this picture
+
+The FT-70DR/DE is a C4FM handheld that can **use** WIRES-X by connecting over RF
+to a local WIRES-X node. It is not a node itself:
+
+- The official PDN compatibility list (as of February 2026) is FT5D, FT3D, FT2D,
+  FTM-510D, FTM-500D, FTM-400XD/D, FTM-310D, FTM-300D, FTM-200D and FTM-100D.
+  The FT-70D is not on it.
+- The FT-70D has no 10-pin DATA jack for an HRI-200. Its Mini USB port is for
+  programming and firmware updates, not for node audio/control.
+- The FT-70D manual documents only "connecting from your transceiver to a
+  WIRES-X local node station"; it has no PDN or node mode.
+
+Consequences for this project:
+
+- The FT-70D cannot supply the Node ID/Room ID registration path for a software
+  node.
+- It cannot complete the activation exchange, which expects a PDN-capable radio
+  or HRI-200 serial number.
+- It cannot be used with the official Windows client as a node, so a Wine/VM
+  wrapper does not solve the problem either.
+
+Using another device's serial number, reusing someone else's node credentials,
+or spoofing a PDN radio is **out of scope** and is not recommended.
+
 ---
 
 ## 4. Network endpoints and configuration
@@ -248,16 +281,47 @@ found.
 | Long-term maintenance | **High risk** | High | Closed protocol, obfuscated config, updates over HTTP, no compatibility guarantee |
 | Effort | **Large** | Medium | Multi-month reverse-engineering project; not a weekend wrapper |
 
+### 7.1 Software-only listening (no physical device)
+
+A true software-only WIRES-X listener needs all four of the following. The first
+is the hard stop with an FT-70D.
+
+| Requirement | Status | Notes |
+|---|---|---|
+| Valid node identity (Node ID + Room ID) | **Blocked** | Registration is tied to an HRI-200 serial or PDN-capable radio; no supported path for an FT-70D |
+| Node activation | **Blocked** | Activation expects the registered radio/HRI-200 to be present; no software-only activation path |
+| WIRES-X network protocol | **Unavailable** | Closed and undocumented; EULA prohibits reverse engineering; no listener API |
+| AMBE+2 decode | **Conditional** | Open-source decoders exist, but AMBE+2 patent US8359197 is recorded as active until 2028-05-20; DVSI licenses software libraries for x86/ARM by quotation |
+
+Important distinction: the codec is **not** the first blocker. Even a perfect
+AMBE+2 decoder would have nothing to connect as: no listener/guest registration
+or API was found, and every supported WIRES-X client is a registered node.
+
+What *is* technically possible today:
+
+- **Receive-only YSF client** (open network, not WIRES-X). `mbelib-neo`,
+  `mbevocoder` and `dsd-neo` already decode YSF DN (AMBE+2) and VW (IMBE), and
+  `hamcast` demonstrates a receive-only software link with software decode. This
+  is the best place to build and validate the macOS audio/transport architecture.
+- **Mac player for a streamed WIRES-X room.** A node operator can publish the
+  room audio (e.g. Icecast/MP3). The Mac app is then a normal audio player with
+  metadata, not a WIRES-X client. This needs the operator's cooperation and does
+  not provide room control or two-way operation.
+- **Licensed DVSI software decoder.** If the project ever needs software AMBE+2,
+  DVSI licenses software libraries. This removes the patent/technical codec risk
+  but not the node-identity or protocol blockers.
+
 ### Architecture options
 
-1. **Native node with radio (recommended technical path).**
+1. **Native node with radio (recommended technical path, but not with an FT-70D).**
    Mac implements WIRES-X network + PDN/HRI-200 serial + audio routing; the radio
    performs C4FM/AMBE. Best chance of avoiding codec licensing. Requires a
-   compatible radio and reverse engineering both protocols.
+   PDN-capable radio (FT5D/FT3D/FTM-*) or an HRI-200 + compatible radio, plus
+   reverse engineering both protocols.
 2. **Native client with software vocoder (no radio).**
    Mac implements network + AMBE decode. Highest technical/legal risk because of
    DVSI/AMBE licensing and patent exposure. Only viable with a licensed decoder
-   or hardware module.
+   or hardware module, and still needs a valid node identity.
 3. **Native listener against an existing node's remote monitor.**
    Run the official WIRES-X node on a Windows VM / Wine / Raspberry Pi, then
    write a Mac client for the remote-monitor/web interface (TCP 46190). Lowest
@@ -270,32 +334,54 @@ found.
 
 ## 8. Recommendation
 
-**For a personal research project:** proceed, but scope it as protocol research,
-not as a product. Start with a Windows VM or Wine + a real PDN/HRI-200 radio,
-capture traffic, decode the update/config blob, and validate the "radio does
-AMBE" hypothesis. A receive-only proof of concept is realistic; a polished
+**Software-only WIRES-X with the current hardware: no-go.** The FT-70D cannot be
+a node, and no listener-only identity/API was found. Adding a cable does not
+change this; the missing piece is node-capable hardware, not the cable. Do not attempt
+to spoof or borrow a node identity.
+
+**Personal research with a node-capable radio:** conditional go. Borrow or
+acquire a PDN-capable radio or an HRI-200 + compatible radio first. Then capture
+traffic, decode the update/config blob, and validate the "radio does AMBE"
+hypothesis. A receive-only proof of concept is realistic; a polished
 distributable client is not, on the current evidence.
 
-**For a distributable app:** do not proceed without written permission from
-Yaesu and a legal review. The EULA's anti-reverse-engineering clause, the lack
-of an API programme, the codec licensing question, and the current website
-security incident all point to "no" for now.
+**Distributable app:** no-go without written permission from Yaesu and legal
+review. The EULA's anti-reverse-engineering clause, the lack of an API programme,
+the codec patent position, and the current website security incident all point to
+"no" for now.
 
-**If the goal is simply to listen on a Mac soon:** use a Windows VM or
-CrossOver/Wine wrapper around the official client. It is far cheaper than a
-native implementation and does not require protocol work.
+**If the goal is to listen on a Mac soon:** the practical choices are:
+
+1. Use the FT-70D with a local WIRES-X node over RF (no Mac client).
+2. Ask a cooperative WIRES-X node operator to stream the room audio; build a
+   native Mac player for that stream.
+3. Build for YSF reflectors instead of WIRES-X; this is the only path that is
+   genuinely software-only today, using `mbelib-neo`/`mbevocoder` (with the
+   patent caveat and a legal review before distribution).
 
 ---
 
-## 9. Proposed next steps (if the research continues)
+## 9. Proposed next steps
+
+First, choose which constraint to relax:
+
+- **Relax "no hardware":** acquire/borrow a PDN-capable radio (FT5D, FT3D, FT2D,
+  FTM-510D/500D/400D/310D/300D/200D/100D) or an HRI-200 + compatible radio.
+  The FT-70D cannot fill this role.
+- **Relax "WIRES-X":** build a receive-only YSF client for macOS. This is
+  technically feasible now and reuses the same audio/transport architecture.
+- **Relax "native client":** listen to a WIRES-X room through a cooperative node
+  operator's stream, or use the FT-70D with a local node.
+
+If a node-capable radio becomes available and the WIRES-X path continues:
 
 1. **Legal:** obtain a legal opinion on interoperability/reverse engineering in
    the target jurisdiction; contact Yaesu (WIRES-X inquiries are currently by
    email) about third-party client permission.
 2. **Account:** confirm whether an existing Node/Room ID can be re-activated
    while the website is suspended; otherwise plan for email registration delay.
-3. **Capture:** build a Windows 11 VM or Wine environment, connect a PDN radio or
-   HRI-200, and capture startup, activation, ILS query, room join, and receive
+3. **Capture:** build a Windows 11 VM or Wine environment, connect the PDN radio
+   or HRI-200, and capture startup, activation, ILS query, room join, and receive
    traffic with Wireshark.
 4. **Decode config:** reverse the `UpdateInfoX_New.bin` / `CSC.bin` encoding and
    recover the current ILS, relay, and user-server endpoints.
@@ -308,6 +394,14 @@ native implementation and does not require protocol work.
    licensed decoder, or no software decode.
 8. **Security:** never ship plaintext callsign credentials; treat the network as
    public; do not run the official node on a general-purpose machine.
+
+If the software-only/YSF path is chosen instead:
+
+1. Build a macOS receive-only YSF client using `mbelib-neo` or `mbevocoder`.
+2. Validate DN (AMBE+2) and VW (IMBE) decode against recorded YSF traffic.
+3. Keep the transport, jitter buffer, and audio pipeline separate from the codec
+   so a later WIRES-X backend can reuse them.
+4. Do a patent/licence review before distributing any AMBE+2 decoder.
 
 ---
 
@@ -326,6 +420,13 @@ native implementation and does not require protocol work.
 - Are update/config blobs signed or only obfuscated?
 - What happens to existing accounts and clients after the website security
   incident?
+- Would Yaesu issue a node ID for a software-only client? No such programme was
+  found.
+- Is the FT-70D's RADIO ID eligible for node registration despite the radio not
+  supporting PDN? The documentation suggests not.
+- If a node is activated once with hardware, is subsequent operation bound to
+  that hardware, or can a software client reuse the stored identity? The terms
+  do not make this clear.
 
 ---
 
@@ -352,6 +453,27 @@ re-downloading from Yaesu):
 | `WIRES_X.EXE` | `8f05dc26794144438566b880ce775f5178d62eb3c4deb8c053089216342bc671` |
 | `CSC.bin` (from update server) | `6872339ebbce7c843e5105efb69f6bbec440308b0fd4c08eb173ec29289d6ccf` |
 | `UpdateInfoX_New.bin` (from update server) | `59c08804e0a04259697331ca98c35dd1a949452631cee4c20e2b071dd422b05e` |
+
+FT-70D:
+
+- Yaesu FT-70DR product page:
+  <https://yaesu.com/product-detail.aspx?Model=FT-70DR&CatName=VHF/UHF%20Handhelds>
+- FT-70DR/DE operating manual (WIRES-X section starts p.30):
+  <https://yaesu.com/Files/DFDF4D53-1B78-7375-E6C7A6E4B192BE13/FT-70DR_DE_OM_ENG_EH051M202_1809R-CY-1.pdf>
+
+AMBE / software decode:
+
+- DVSI AMBE+2 software licensing:
+  <https://www.dvsinc.com/soft_products/ambe_p2a.shtml>
+- DVSI software licensing quotation: <https://www.dvsinc.com/license_quote/>
+- `mbelib-neo` (IMBE/AMBE/AMBE+2; patent record):
+  <https://github.com/arancormonk/mbelib-neo>
+- `mbevocoder` (AMBE+2 for YSF DN, macOS support):
+  <https://github.com/srcejon/mbevocoder>
+- `dsd-neo` (YSF decoding, macOS build):
+  <https://github.com/arancormonk/dsd-neo>
+- `hamcast` (receive-only YSF/DMR software link + software decode):
+  <https://github.com/bradbrownjr/hamcast>
 
 Community:
 
