@@ -55,4 +55,9 @@ implementation plan for a listen-only macOS client.
 
 ## Status
 
-Phase 0 — repository initialized, no findings yet.
+Phase 1 — initial research complete. Findings, risks, and a conditional
+recommendation are in [`RESEARCH.md`](RESEARCH.md).
+
+Short version: technically plausible as a private, radio-assisted
+interoperability project; not advisable as a distributable native client without
+Yaesu's permission and legal review.

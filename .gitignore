@@ -1,0 +1,6 @@
+artifacts/
+*.zip
+*.msi
+*.exe
+*.dll
+*.bin
