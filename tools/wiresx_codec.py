@@ -30,12 +30,15 @@ Usage:
   wiresx_codec.py update <UpdateInfoX_New.bin>
   wiresx_codec.py csc <CSC.bin> [out.bin]
   wiresx_codec.py relay <relay-url>
+  wiresx_codec.py snapshot [out.json]
 """
 
 from __future__ import annotations
 
+import json
 import struct
 import sys
+import time
 import urllib.request
 
 # 80-byte XOR key used by the '^' records and by CSC.bin.
@@ -144,6 +147,83 @@ def _cmd_relay(url: str) -> None:
         sys.stdout.write(resp.read().decode("latin-1"))
 
 
+# --------------------------------------------------------------------------
+# Live snapshot (read-only; same requests the client makes at startup)
+# --------------------------------------------------------------------------
+UPDATE_HOSTS = ("153.150.47.116", "153.246.44.8", "180.42.3.130")
+
+
+def _http(url: str, timeout: float = 15) -> tuple[int, dict[str, str], bytes]:
+    req = urllib.request.Request(url, headers={"User-Agent": "stringsx-research"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return resp.status, dict(resp.headers), resp.read()
+
+
+def parse_relay_get(text: str) -> dict:
+    """Parse the RELAY/1.00 body: timestamp line + 'v4 / v6 / port / ts / n'."""
+    lines = [l.strip() for l in text.splitlines() if l.strip()]
+    out: dict = {"server_time": lines[0] if lines else None, "relays": []}
+    for line in lines[1:]:
+        fields = [f.strip() for f in line.split("/")]
+        if len(fields) != 5:
+            out["relays"].append({"raw": line})
+            continue
+        v4, v6, port, seen, metric = fields
+        out["relays"].append(
+            {
+                "ipv4": v4,
+                "ipv6": v6,
+                "port": int(port) if port.isdigit() else port,
+                "last_seen": seen,
+                "metric": int(metric) if metric.lstrip("-").isdigit() else metric,
+            }
+        )
+    return out
+
+
+def take_snapshot() -> dict:
+    snap: dict = {"fetched_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+    blobs, update = [], {}
+    for host in UPDATE_HOSTS:
+        url = f"http://{host}/sv/UpdateInfoX_New.bin"
+        status, headers, body = _http(url)
+        blobs.append(body)
+        update[host] = {"status": status, "bytes": len(body),
+                        "last_modified": headers.get("Last-Modified")}
+        for raw in body.decode("latin-1").splitlines():
+            if raw.startswith("^"):
+                k, _, v = decode_hex_record(raw[1:].encode("latin-1")).decode("latin-1").partition("=")
+                update.setdefault("config", {})[k] = v
+    snap["update_hosts"] = update
+    snap["update_identical"] = len({b for b in blobs}) == 1
+
+    relays, seen = [], set()
+    for key, url in update.get("config", {}).items():
+        if not key.startswith("RELAY_V4_") or not url or url in seen:
+            continue
+        seen.add(url)
+        try:
+            status, headers, body = _http(url.rstrip("/") + "/relay/get")
+        except OSError as exc:
+            relays.append({"url": url, "error": repr(exc)})
+            continue
+        parsed = parse_relay_get(body.decode("latin-1"))
+        parsed.update(url=url, status=status, server=headers.get("Server"))
+        relays.append(parsed)
+    snap["relay_endpoints"] = relays
+    return snap
+
+
+def _cmd_snapshot(path: str | None) -> None:
+    snap = take_snapshot()
+    text = json.dumps(snap, indent=2, sort_keys=False)
+    if path:
+        open(path, "w").write(text + "\n")
+        print(f"wrote {path}")
+    else:
+        print(text)
+
+
 def main(argv: list[str]) -> int:
     if len(argv) < 2:
         print(__doc__)
@@ -155,6 +235,8 @@ def main(argv: list[str]) -> int:
         _cmd_csc(rest[0], rest[1] if len(rest) > 1 else None)
     elif cmd == "relay" and rest:
         _cmd_relay(rest[0])
+    elif cmd == "snapshot":
+        _cmd_snapshot(rest[0] if rest else None)
     else:
         print(__doc__)
         return 1

@@ -147,6 +147,30 @@ registers its own address/port; it was not exercised.
 This is the "modern 2.x" path: the client learns a relay pool over HTTP and the
 node never needs an inbound port of its own.
 
+### 3.1 What the relay ports do (passive check)
+
+TCP connect to `8300`, `8310` and `8320` on three different relays succeeds in
+12–30 ms, and the server sends **nothing** until the client speaks: the relay
+session is client-speaks-first, with no banner and no TLS handshake. So the
+first bytes on the wire are produced by the client, which is why they have to
+come from the binary rather than from the server.
+
+### 3.2 Pool behaviour
+
+A `snapshot` of both `RELAY_V4_*` endpoints at the same moment returns the same
+23 `(IPv4, port, IPv6, metric)` tuples, but in a **different order**, each with
+its own `server_time`. So the pool is shared and the ordering is per-endpoint
+(probably load/capacity based). Port distribution at the time of capture:
+8300 ×16, 8310 ×16, 8320 ×14.
+
+`tools/wiresx_codec.py snapshot <out.json>` repeats this: it fetches the update
+blob from all three hosts, verifies they are byte-identical, decodes the
+`key=value` config, then queries every `RELAY_V4_*` `/relay/get` and writes a
+normalised JSON snapshot. Useful for diffing the published topology over time.
+
+Observed `Last-Modified` of the update blob: 2026-09-21, i.e. the topology
+file is not rewritten often even though the relay pool churns every minute.
+
 ---
 
 ## 4. What this changes in the phase-1 picture
@@ -188,6 +212,7 @@ node never needs an inbound port of its own.
 python3 tools/wiresx_codec.py update artifacts/UpdateInfoX_153.150.47.116.bin
 python3 tools/wiresx_codec.py csc artifacts/CSC.bin artifacts/CSC.dec.bin
 python3 tools/wiresx_codec.py relay http://153.246.44.8:10080/relay/get
+python3 tools/wiresx_codec.py snapshot artifacts/relay-snapshot.json
 ```
 
 `artifacts/` is git-ignored; nothing in this note requires committing vendor
