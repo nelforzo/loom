@@ -1,5 +1,12 @@
 # stringsx
 
+> **Notice — public research concluded (2026-12-03).**
+> This document and [`RESEARCH.md`](RESEARCH.md) are published as a final
+> snapshot. The public phase of this research is finished: **no further
+> findings will be made available here**, and this repository will receive no
+> more public updates. Work continues privately, locally, and without any
+> commercial or lucrative purpose.
+
 ## Project definition
 
 A feasibility study into building a **native macOS client for the Yaesu WIRES-X**
@@ -55,8 +62,9 @@ implementation plan for a listen-only macOS client.
 
 ## Status
 
-Phase 1 — initial research complete. Findings, risks, and a conditional
-recommendation are in [`RESEARCH.md`](RESEARCH.md).
+**Public research finished.** Phase 1 stands as the final published output.
+The findings, risks, and conditional recommendation in
+[`RESEARCH.md`](RESEARCH.md) will not be extended or revised publicly.
 
 Short version: technically plausible as a private, radio-assisted
 interoperability project; not advisable as a distributable native client without
@@ -64,3 +72,5 @@ Yaesu's permission and legal review. A software-only listener is not feasible
 with the currently available FT-70D, because WIRES-X node registration/activation
 requires node-capable hardware (PDN radio or HRI-200) and there is no
 listener-only account. See `RESEARCH.md` §3.6 and §7.1.
+
+Further work, if any, is personal and local-only.

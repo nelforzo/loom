@@ -1,5 +1,11 @@
 # WIRES-X native macOS client — initial research
 
+> **Notice — final public snapshot (2026-12-03).**
+> The public phase of this research is finished. **No further findings will be
+> made available** and this document will not be updated publicly again. It is
+> retained as-is for reference. Any continued research or development is a
+> private, local-only, non-commercial effort.
+
 **Date:** 2026-12-03
 **Phase:** 1 — initial feasibility research
 **Scope:** connect + listen only (no transmit), using the same WIRES-X
@@ -362,6 +368,10 @@ the codec patent position, and the current website security incident all point t
 ---
 
 ## 9. Proposed next steps
+
+> **Withdrawn from the public record.** The public research is concluded and no
+> further findings will be published. The steps below are left in place only as
+> historical context; they are not being reported on publicly.
 
 First, choose which constraint to relax:
 
