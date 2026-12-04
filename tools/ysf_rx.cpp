@@ -474,8 +474,8 @@ int main(int argc, char** argv) {
   ysf_rx gen  in.wav out.ysfd [--src CALL] [--dst CALL] [--payload ysf|synthetic]
   ysf_rx rx   in.ysfd out.wav [--delay N] [--shuffle] [--payload ysf|synthetic]
   ysf_rx selftest in.wav [--delay N] [--payload ysf|synthetic]
-  ysf_rx loopback in.ysfd [--port N]
-  ysf_rx connect --host H [--port N] [--record out.ysfd] [--count K]
+  ysf_rx loopback in.ysfd [--port N, default 42000]
+  ysf_rx connect --host H [--port N, default 42000] [--record out.ysfd] [--count K]
                  (callsign from YSF_CALLSIGN; refuses without one)
 )");
         return 2;
@@ -497,7 +497,7 @@ int main(int argc, char** argv) {
     if (cmd == "gen") return gen(argv[2], argv[3], src, dst, ysf) ? 0 : 1;
     if (cmd == "rx") return rx(argv[2], argv[3], delay, shuffle, drop, ysf) ? 0 : 1;
     if (cmd == "loopback") {
-        int port = 4200;
+        int port = 42000;
         for (int i = 3; i + 1 < argc; ++i)
             if (std::string(argv[i]) == "--port") port = std::atoi(argv[++i]);
         return loopbackCmd(argv[2], port);
@@ -505,7 +505,7 @@ int main(int argc, char** argv) {
     if (cmd == "connect") {
         const char* host = nullptr;
         const char* record = nullptr;
-        int port = 4200, count = 0;
+        int port = 42000, count = 0;
         for (int i = 2; i + 1 < argc; ++i) {
             std::string a = argv[i];
             if (a == "--host") host = argv[++i];
