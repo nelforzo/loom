@@ -184,65 +184,61 @@ protocol compatibility — for that the same command has to point at a real
 reflector, which is an operator decision (which reflector, and therefore where
 the callsign appears).
 
-## 8. DN payload layer (ported)
+## 8. DN payload layer (validated on real traffic)
 
-`third_party/ysf/` now vendors, verbatim, the YSF helpers from the local
-DroidStar checkout (GPL-2.0-or-later headers, compatible with the GPL-3.0
-mbevocoder dependency): `YSFConvolution` (K=5 rate-1/2 Viterbi),
-`Golay24128`, `CRCenc` (CCITT-16) and `YSFFICH`. Keeping them unmodified makes
-provenance and later updates obvious and avoids retyping the large tables.
+`third_party/ysf/` vendors, verbatim, the YSF helpers from the local DroidStar
+checkout (GPL-2.0-or-later headers, compatible with the GPL-3.0 mbevocoder
+dependency): `YSFConvolution` (K=5 rate-1/2 Viterbi), `Golay24128`, `CRCenc`
+(CCITT-16) and `YSFFICH`.
 
-`tools/ysf_dn.{h,cpp}` is the local glue for the 120-byte V/D mode 1 payload:
+`tools/ysf_dn.{h,cpp}` is the local glue for the 120-byte payload:
 
 ```
 [0..4]   sync  D4 71 C9 63 4D
 [5..29]  FICH  (Viterbi + Golay(24,12) + CRC)
-[30..]   voice area: 5 sections x 144 bits
-           bits 0..39   40-bit prefix (reference comment: "DCH(0)")
-           bits 40..143 104-bit VCH: de-interleave (26/4 table), XOR the
-                        13-byte whitening, then 12+12+3+22 bits -> 49 AMBE bits
+[30..]   5 sections x 144 bits: 40-bit DCH prefix + 104-bit VCH
+         VCH: 26/4 de-interleave, 13-byte whitening, 12+12+3+22 bits -> 49 AMBE bits
 ```
 
-The 49-bit extraction follows the reference shifts exactly
-(`(a >> (11-i))`, `(c >> (24-i))`, tail `(c >> (21-i))`) rather than a guess.
+### First real capture (URF098, 2026-12-04)
 
-Round-trip (`tools/ysf_dn_selftest.sh`, no network):
-
-```
-fich fi=2 dt=0 fn=3 ft=6, ambe bit errors=0
-```
-
-So FICH encode/decode, the interleave, whitening and the AMBE bit mapping are
-self-consistent, and the tables are exercised.
-
-**Open issue: the DCH (callsign) region.** The reference decoder reads the DCH
-as 9 bytes at the start of each 18-byte section, while the VCH occupies bits
-40..143 of the same section — bytes 5..8 overlap. That cannot be reconciled by
-reading alone, so the encoder deliberately leaves the DCH zeroed instead of
-writing over voice data, and DCH extraction is marked unverified. A real
-capture will settle it: either the 40-bit prefix is the DCH and the 9-byte read
-is something else, or the payload offset differs by a few bytes from what the
-reference assumes.
-
-Wired into `ysf_rx` as the default payload: `gen` builds it and `rx` decodes
-it, with `--payload synthetic` keeping the old layout.
-
-`tools/ysf_rx_selftest.sh` now reports the real numbers:
+`133.125.58.227:42000`, 20 datagrams:
 
 ```
-270 frames -> 54 datagrams
-decoded 270 frames (54 datagrams with good FICH), 0 silence frames, 5.40 s
-decoded 270 frames (54 datagrams with good FICH), 0 silence frames, 5.40 s
-decoded 265 frames (53 datagrams with good FICH), 5 silence frames, 5.40 s
-envelope correlation vs input: clean 0.9448, reordered+dup 0.9448
+decoded 100 frames (20 datagrams with good FICH), 0 silence frames, 2.00 s
+source: JF1KQI
+destination: **********
 ```
+
+- FICH valid on every datagram, DCH decoded, `JF1KQI` recovered.
+- Audio is real speech, not noise: RMS 207, peak 1629, zero-crossing 1122/s,
+  and a normalised autocorrelation peak of 0.68 (up to 0.89) at pitch
+  114-200 Hz across the voiced frames.
+
+### What the capture settled
+
+- The traffic was **V/D mode 2** (`dt = 2`), and mode 2 reads the DCH from the
+  40-bit prefix of each section. That resolves the earlier "DCH overlaps the
+  VCH" puzzle: it was a mode-1 reading. Mode 1's 9-byte DCH remains untested
+  and the encoder still leaves it zeroed.
+- The YSFD counter byte is `(n & 0x7f) << 1`, i.e. it steps by 2.
+- The software decoder applies **no permutation** to the 49 bits before
+  mbelib (checked in the reference `process_2450`), so the on-air order is the
+  parameter order.
+
+### Reinforced by the same runs
+
+The reflectors that only acknowledge a bare `YSFP` (Worldlink, Europelink,
+Fusion Japan, YSF172) route per room and need a room/DG-ID link; the XLX/URF
+modules (URF098, XLX296) stream to any connected client. Room linking is not
+implemented.
 
 ## 9. Next concrete actions
 
-1. **Capture real traffic** (`connect --record capture.ysfd`) and run the
-   decoder over it. That settles the DCH overlap, confirms the payload offset,
-   and is the only honest test of protocol compatibility.
-2. Wire `ysf_dn` into `ysf_rx` so `rx` decodes real captures (replacing the
-   synthetic payload as the default).
-3. Then CoreAudio output, then the menu-bar UI.
+1. **CoreAudio output**: feed the jitter buffer into `AVAudioEngine` on a 20 ms
+   cadence, with underrun → silence and resampling to the device rate.
+2. **Live decode mode**: `connect --play` so a reflector can be listened to
+   directly instead of record-then-decode.
+3. Menu-bar UI, then the reflector directory.
+4. Optional: room/DG-ID linking for the networks that need it.
 

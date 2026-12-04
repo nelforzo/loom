@@ -262,7 +262,7 @@ bool gen(const char* wav, const char* out, const std::string& src, const std::st
         uint8_t payload[kPayload] = {};
         ysfdn::Payload p{};
         p.fi = 2;  // communications
-        p.dt = 0;  // V/D mode 1 (AMBE+2)
+        p.dt = 2;  // V/D mode 2, what the live reflectors actually send
         p.ft = 6;
         for (size_t i = 0; i < kBlocks; ++i) {
             const short* block = (base + i < frames) ? &in.pcm[(base + i) * kFrameSamples]
