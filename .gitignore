@@ -4,3 +4,5 @@ artifacts/
 *.exe
 *.dll
 *.bin
+StringsX.app/
+*.o

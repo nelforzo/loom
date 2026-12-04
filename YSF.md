@@ -250,11 +250,38 @@ plays live:
 Verified locally by replaying the real URF098 capture through the loopback
 reflector: 20 datagrams, 90 frames played, no dropouts.
 
-## 10. Next concrete actions
+## 10. Menu-bar app
 
-1. **Menu-bar UI**: status, source callsign from the DCH and FICH frame info,
-   mute, level.
-2. Reflector directory inside the app (the DVRef list has host/port/dashboard
-   per designator).
+`StringsX.app` — built by `make` (or `make run` to launch):
+
+- AppKit `NSStatusItem`; no dock icon (`LSUIElement`).
+- Menu shows status, the last source callsign from the DCH, and datagram/frame
+  counts, refreshed each time the menu opens.
+- **Connect / Disconnect**, **Mute**, **Callsign…**, **Reflector…**, **Quit**.
+- Callsign, host and port live in `UserDefaults` (local preferences, never in
+  the repository); the callsign is still never hardcoded.
+- Engine: `app/ysfcore.cpp` exposes a small C API (`app/ysfcore.h`) over the
+  same socket → jitter buffer → AMBE+2 → CoreAudio path, on a worker thread.
+
+Why AppKit and not SwiftUI: this machine has only the Command Line Tools
+installed, whose toolchain ships `libSwiftMacros`/`libObservationMacros` but
+not `libSwiftUIMacros`, so `@State`/`@Published`/`@StateObject` do not compile.
+AppKit needs no macros.
+
+Verified: the app launches and stays resident; its engine, driven directly
+through the C API against the loopback reflector, reports
+`status=listening source=JF1KQI packets=17 frames=85`.
+
+### Known debt
+
+`app/ysfcore.cpp` duplicates the ring buffer, audio callback and jitter logic
+from `tools/ysf_rx.cpp` (the CLI came first). They should be consolidated onto
+the core once the app settles.
+
+## 11. Next concrete actions
+
+1. Reflector directory in the app (DVRef list has host/port/dashboard per
+   designator), with a "recently heard" hint.
+2. Consolidate the CLI onto `ysfcore`.
 3. Optional: room/DG-ID linking for Worldlink/Europelink-style networks.
 

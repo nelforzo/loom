@@ -1,0 +1,30 @@
+// Minimal C interface to the YSF receive engine, so the SwiftUI menu-bar app
+// can drive it without C++ interop.
+#ifndef YSF_CORE_H
+#define YSF_CORE_H
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct YsfCore YsfCore;
+
+YsfCore* ysf_create(const char* callsign);
+void     ysf_destroy(YsfCore*);
+int      ysf_start(YsfCore*, const char* host, int port);
+void     ysf_stop(YsfCore*);
+void     ysf_set_muted(YsfCore*, int muted);
+
+int      ysf_is_running(YsfCore*);
+int      ysf_get_packets(YsfCore*);
+int      ysf_get_frames(YsfCore*);
+/* Copy a NUL-terminated snapshot into buf; never returns NULL. */
+void     ysf_get_status(YsfCore*, char* buf, int n);
+void     ysf_get_source(YsfCore*, char* buf, int n);
+void     ysf_get_message(YsfCore*, char* buf, int n);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif
