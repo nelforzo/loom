@@ -302,48 +302,65 @@ position`, `Only Data with position`, `Voice&Data with position`.
 second dispatch. The bytes are high-entropy and are copied, not XORed, so they
 look like a masking/erase pattern rather than a key. Unresolved.
 
-### 5.6 Relay registration is the `RR` text record
+### 5.6 Relay registration is the `RR` TLV text record
 
-The relay session does not start with a binary frame. The registration payload
-is a **text line starting with `RR`**, built and parsed by the same pair of
-functions used for room/user records:
+The relay session does not start with a binary frame. It starts with a **text
+record beginning with `RR`**, built by `0x4b4820` and parsed by `0x4b46e0`.
 
-- parser `0x4b46e0` (called on the `"RR"` branch of the dispatcher `0x4c1c70`),
-- builder `0x4b4820`, format at `0x728138`:
+Record grammar (all numeric fields are ASCII hex):
 
 ```
-RR%04X%02X%02X%02X%s%02X%02X%s%02X%02X%04X
+"RR" <seq:4> <type:2> { <code:2> <len:2> <data:len bytes> }*
 ```
 
-The varargs are visible in the builder: constants `0x00`, `0x00`, `0xA0`,
-`0xB7`, `0xBE`, `0x04`, the length and pointer of the session record string,
-the length and pointer of the client identity string, and a `uint16` counter.
-`0xA0/0xB7/0xBE` look like field tags, so the record is effectively a tagged
-text encoding rather than a plain `printf`.
+- `<seq>` is 0 in the builder (`%04X` fed a constant 0); it may be a sequence
+  number in other messages.
+- `<type>` is `00` in the builder.
+- The TLV stream starts at offset 8, which is exactly where the parser starts
+  (`GetCodeArray` skips the first 8 characters).
+- `<len>` is `%02X`, so a field longer than 255 bytes would corrupt the record;
+  the real fields are 7 bytes, so this never triggers.
 
-Assembly and delivery:
+Field table (codes recovered from the parser's argument triples and from the
+builder's constants):
 
-- `0x496bd0` copies the 7-byte client identity (`0x2F1C7EE`) and the session
-  record, then calls the builder (`0x497168`, `0x4971d4`, `0x497240`,
-  `0x49732d` are the four call sites inside it).
-- `0x491ab0` is the periodic variant; `0x497930` retries registration on a
-  timer and re-arms until the state leaves "not registered".
+| code | max len | content | source in the builder |
+|---|---:|---|---|
+| `A0` | 7 + NUL | client identity, the 7-byte string at `0x2F1C7EE` | `struct+0` |
+| `B7` | 7 + NUL | session / node id, 7-byte string at `session+0x6D` | `struct+8` |
+| `BE` | 4 hex | session field `+0x38` (connection / channel index), `%04X` | `struct+0x10` |
+
+So a registration record is e.g.
+`RR000000` + `A0`+`07`+`<identity>` + `B7`+`07`+`<session id>` + `BE`+`04`+`<index>`.
+
+How the parser is driven: `0x4b46e0` calls `UdpComFuncs.dll!GetCodeArray(str, 0,
+0xA0, buf0, 8, 0xB7, buf1, 8, 0xBE, buf2, 0x14, -1)`. The export (RVA
+`0x1E10` in that DLL) takes `(code, dest, maxlen)` triples, starts scanning at
+`str+8`, reads a 2-hex-digit code and a 2-hex-digit length, copies at most
+`maxlen-1` bytes, and advances by `4 + len`. Codes `>= 0xFE` terminate. The
+parser then returns `20 + strlen(buf0) + strlen(buf1) + strlen(buf2)` — the
+exact byte length of the record — and the dispatcher `0x4c1c70` removes that
+many bytes from the front of the stream before re-dispatching.
+
+Assembly and delivery (unchanged from the previous trace):
+
+- `0x496bd0` fills the struct (identity, session id, `session+0x38`) and calls
+  the builder at `0x497168`, `0x4971d4`, `0x497240`, `0x49732d`.
+- `0x497930` retries registration on a timer until the state leaves "not
+  registered"; `0x491ab0` is the periodic variant.
 - both end in `0x445fc0`, which treats `[session+0x9C8]` as an interface and
-  calls `vtable+0x40` with `(text, length, 0)`.
-- for the relay channel that method is `0x4FE210`: it rejects the write when
-  the state byte `+0x8F == 'D'` (disconnected), rejects lengths `>= 0x5DC`
-  (1500), and calls `0x551F34` to queue the write on the socket.
-- the queue is the same one drained by `0x436510`, which prepends the 16-bit
-  big-endian length (5.1).
+  calls `vtable+0x40(text, len, 0)`.
+- for the relay channel that method is `0x4FE210`: it refuses when the state
+  byte `+0x8F == 'D'` (disconnected), refuses lengths `>= 0x5DC` (1500), and
+  queues via `0x551F34`.
+- the queue is drained by `0x436510`, which prepends the 16-bit big-endian
+  length (5.1).
 
-The channel object at `+0x9C8` is built by the plugin factory stored at
-`0x2F2601C` (`0x502880` create, constructors `0x5016A0` / `0x502A30`, base
-vtables `0x732AA0` / `0x732AC0`, per-endpoint vtables `0x7329F4`).
-
-**Conclusion:** the first client->relay payload is the `RR...` registration
-text, carried as `[u16 BE length][text]`, and the same text parser handles the
-relay's `RR` replies. This is static inference from the send path; it has not
-been observed on the wire (and the project does not intend to send it).
+**Conclusion:** the first client->relay payload is the `RR` TLV text record,
+carried as `[u16 BE length][text]`; the relay's `RR` replies are parsed by the
+same field table and stripped from the front of the stream before the binary
+dispatcher runs. This is static inference from the send path — it has not been
+observed on the wire, and the project does not intend to send it.
 
 ## 6. Open items
 
