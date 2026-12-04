@@ -560,11 +560,12 @@ int main(int argc, char** argv) {
         const char* host = nullptr;
         const char* record = nullptr;
         int port = 42000, count = 0, seconds = 0;
+        bool portSet = false;
         const char* logPath = nullptr;
         for (int i = 2; i + 1 < argc; ++i) {
             std::string a = argv[i];
             if (a == "--host") host = argv[++i];
-            else if (a == "--port") port = std::atoi(argv[++i]);
+            else if (a == "--port") { port = std::atoi(argv[++i]); portSet = true; }
             else if (a == "--record") record = argv[++i];
             else if (a == "--count") count = std::atoi(argv[++i]);
             else if (a == "--seconds") seconds = std::atoi(argv[++i]);
@@ -574,7 +575,21 @@ int main(int argc, char** argv) {
             std::fprintf(stderr, "connect needs --host\n");
             return 2;
         }
-        return connectCmd(host, port, record, count, seconds, logPath);
+        // Accept --host name:port as well as separate --host/--port, since the
+        // reflectors are usually written that way.
+        std::string hostStr = host;
+        if (!portSet) {
+            size_t c = hostStr.rfind(':');
+            if (c != std::string::npos && c + 1 < hostStr.size() &&
+                hostStr.find(':') == c) {
+                int p = std::atoi(hostStr.c_str() + c + 1);
+                if (p > 0 && p < 65536) {
+                    port = p;
+                    hostStr.resize(c);
+                }
+            }
+        }
+        return connectCmd(hostStr.c_str(), port, record, count, seconds, logPath);
     }
     if (cmd == "selftest") {
         std::string tmp = std::string(argv[2]) + ".ysfd";
