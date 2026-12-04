@@ -124,23 +124,28 @@ WIRES-X findings can be reused if a node identity ever becomes available.
 
 `tools/ysf_rx_selftest.sh` builds everything and reproduces the run.
 
-Measured on a 5.4 s speech sample (54 datagrams, 270 frames):
+Measured on a 5.4 s speech sample (54 datagrams, 270 frames), with the real
+DN payload as the default:
 
-| Scenario | Decoded | Silence | Envelope corr. vs input |
-|---|---:|---:|---:|
-| clean | 270 | 0 | 0.9448 |
-| reordered + duplicate | 270 | 0 | 0.9448 |
-| one datagram lost | 265 | 5 | (timeline shifts by 100 ms) |
+| Scenario | FICH good | Decoded | Silence | Envelope corr. |
+|---|---:|---:|---:|---:|
+| clean | 54 | 270 | 0 | 0.9448 |
+| reordered + duplicate | 54 | 270 | 0 | 0.9448 |
+| one datagram lost | 53 | 265 | 5 | (timeline shifts 100 ms) |
+
+`--payload synthetic` keeps the earlier 5 x 24-byte layout for comparison.
 
 The reordered run producing exactly the clean result is the point: the jitter
 buffer restores order and drops the duplicate without touching the audio.
 
-**Deliberate limitation.** The 120-byte payload is synthetic: 5 blocks of 24
-bytes (matching YSF's 5 x 20 ms cadence) with the 9 AMBE-3000R bytes in the
-first 9 bytes of each block. Real YSF payloads additionally carry the 100-bit
-FICH and a 5 x 104-bit interleaved, whitened voice channel. That layer is **not
-implemented**, so this harness does not yet parse real traffic and is not
-protocol-compatible.
+**Payload.** The default is now the real V/D mode 1 payload (FICH + 5 x 104-bit
+interleaved, whitened VCH), so `gen` produces protocol-shaped datagrams and
+`rx` parses them. `--payload synthetic` keeps the older 5 x 24-byte layout used
+before the port, for comparison.
+
+**Still not proven.** These are self-generated payloads: the packer and the
+unpacker come from the same tables, so a shared mistake would cancel out. Only
+a real capture closes that gap (and settles the DCH question in section 8).
 
 ## 7. Live capture path (receive only)
 
@@ -219,7 +224,18 @@ capture will settle it: either the 40-bit prefix is the DCH and the 9-byte read
 is something else, or the payload offset differs by a few bytes from what the
 reference assumes.
 
-Not wired into `ysf_rx` yet; the harness still uses the synthetic payload.
+Wired into `ysf_rx` as the default payload: `gen` builds it and `rx` decodes
+it, with `--payload synthetic` keeping the old layout.
+
+`tools/ysf_rx_selftest.sh` now reports the real numbers:
+
+```
+270 frames -> 54 datagrams
+decoded 270 frames (54 datagrams with good FICH), 0 silence frames, 5.40 s
+decoded 270 frames (54 datagrams with good FICH), 0 silence frames, 5.40 s
+decoded 265 frames (53 datagrams with good FICH), 5 silence frames, 5.40 s
+envelope correlation vs input: clean 0.9448, reordered+dup 0.9448
+```
 
 ## 9. Next concrete actions
 

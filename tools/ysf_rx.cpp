@@ -21,9 +21,11 @@
 // Usage:
 //   ysf_rx gen  in.wav out.ysfd [--src CALL] [--dst ALL]
 //   ysf_rx rx   in.ysfd out.wav [--delay N]
-//   ysf_rx selftest in.wav [--delay N]
+//   ysf_rx selftest in.wav [--delay N] [--payload ysf|synthetic]
 
 #include <mbevocoder/mbevocoder.h>
+
+#include "ysf_dn.h"
 
 #include <algorithm>
 #include <arpa/inet.h>
@@ -109,21 +111,26 @@ void setCall(char* dst, const std::string& call) {
 }
 
 void packDatagram(uint8_t* d, uint8_t seq, const std::string& src, const std::string& dst,
-                  const uint8_t ambe[kBlocks][kAmbeBytes]) {
+                  const uint8_t ambe[kBlocks][kAmbeBytes], const uint8_t* payload) {
     std::memset(d, 0, kDatagram);
     std::memcpy(d, "YSFD", 4);
     setCall(reinterpret_cast<char*>(d + 4), src);
     setCall(reinterpret_cast<char*>(d + 14), src);
     setCall(reinterpret_cast<char*>(d + 24), dst);
     d[34] = seq;
-    for (size_t i = 0; i < kBlocks; ++i)
-        std::memcpy(d + kHeader + i * kBlock, ambe[i], kAmbeBytes);
+    if (payload) {
+        std::memcpy(d + kHeader, payload, kPayload);
+    } else {
+        for (size_t i = 0; i < kBlocks; ++i)
+            std::memcpy(d + kHeader + i * kBlock, ambe[i], kAmbeBytes);
+    }
 }
 
 struct Receiver {
+    bool ysf = true;  // true: real DN payload; false: synthetic layout
     std::vector<int16_t> pcm;
     mbe_parms cur{}, prev{}, prevEnh{};
-    size_t decoded = 0, silences = 0;
+    size_t decoded = 0, silences = 0, fichOk = 0;
     uint8_t highest = 0, next = 0, startSeq = 0;
     bool started = false;
 
@@ -147,6 +154,33 @@ struct Receiver {
     void silence() {
         pcm.insert(pcm.end(), kFrameSamples, 0);
         ++silences;
+    }
+
+    // Real YSF V/D mode 1: one datagram is five 20 ms AMBE frames.
+    void decodeYsf(const uint8_t* payload) {
+        ysfdn::Payload p;
+        if (!ysfdn::decode(payload, p)) {
+            for (size_t i = 0; i < kBlocks; ++i) silence();
+            return;
+        }
+        ++fichOk;
+        for (size_t b = 0; b < kBlocks; ++b) {
+            char d[ysfdn::kAmbeBits];
+            for (int i = 0; i < ysfdn::kAmbeBits; ++i) d[i] = char(p.ambe[b][i]);
+            mbe_process_result res{};
+            short out[kFrameSamples] = {};
+            mbe_processAmbe2450Data(out, &res, d, &cur, &prev, &prevEnh);
+            pcm.insert(pcm.end(), out, out + kFrameSamples);
+            ++decoded;
+        }
+    }
+
+    void deliver(const uint8_t* payload) {
+        if (ysf) {
+            decodeYsf(payload);
+        } else {
+            for (size_t i = 0; i < kBlocks; ++i) decodeBlock(payload + i * kBlock);
+        }
     }
 
     // Ordered emit with an 8-bit sequence and a fixed look-ahead. `next` is
@@ -176,7 +210,7 @@ struct Receiver {
             auto it = std::find_if(pending.begin(), pending.end(),
                                    [&](const auto& p) { return p.first == next; });
             if (it != pending.end()) {
-                for (size_t i = 0; i < kBlocks; ++i) decodeBlock(&it->second[i * kBlock]);
+                deliver(it->second.data());
                 pending.erase(it);
             } else if (int8_t(next - startSeq) >= 0) {
                 for (size_t i = 0; i < kBlocks; ++i) silence();
@@ -190,7 +224,7 @@ struct Receiver {
                   [](const auto& a, const auto& b) { return int8_t(a.first - b.first) < 0; });
         for (auto& p : pending) {
             if (int8_t(p.first - next) < 0) continue;
-            for (size_t i = 0; i < kBlocks; ++i) decodeBlock(&p.second[i * kBlock]);
+            deliver(p.second.data());
         }
         pending.clear();
     }
@@ -198,7 +232,8 @@ struct Receiver {
     std::vector<std::pair<uint8_t, std::vector<uint8_t>>> pending;
 };
 
-bool gen(const char* wav, const char* out, const std::string& src, const std::string& dst) {
+bool gen(const char* wav, const char* out, const std::string& src, const std::string& dst,
+         bool ysf) {
     Wav in;
     if (!readWav(wav, in)) return false;
     if (in.rate != 8000) {
@@ -213,10 +248,32 @@ bool gen(const char* wav, const char* out, const std::string& src, const std::st
     size_t frames = in.pcm.size() / kFrameSamples;
     for (size_t base = 0; base < frames; base += kBlocks) {
         uint8_t ambe[kBlocks][kAmbeBytes] = {};
-        for (size_t i = 0; i < kBlocks && base + i < frames; ++i)
-            mbe_encoderEncodeDvsi(enc, &in.pcm[(base + i) * kFrameSamples], ambe[i]);
+        uint8_t payload[kPayload] = {};
+        ysfdn::Payload p{};
+        p.fi = 2;  // communications
+        p.dt = 0;  // V/D mode 1 (AMBE+2)
+        p.ft = 6;
+        for (size_t i = 0; i < kBlocks; ++i) {
+            const short* block = (base + i < frames) ? &in.pcm[(base + i) * kFrameSamples]
+                                                     : nullptr;
+            static const short zero[kFrameSamples] = {};
+            if (ysf) {
+                char d[88] = {};
+                int b[9] = {};
+                mbe_encoderEncodeParms(enc, block ? block : zero, d, b);
+                for (int k = 0; k < ysfdn::kAmbeBits; ++k) p.ambe[i][k] = uint8_t(d[k]);
+            } else {
+                mbe_encoderEncodeDvsi(enc, block ? block : zero, ambe[i]);
+            }
+        }
         uint8_t d[kDatagram];
-        packDatagram(d, seq++, src, dst, ambe);
+        if (ysf) {
+            p.fn = uint8_t(seq % 7);
+            ysfdn::encode(p, payload);
+            packDatagram(d, seq++, src, dst, nullptr, payload);
+        } else {
+            packDatagram(d, seq++, src, dst, ambe, nullptr);
+        }
         std::fwrite(d, 1, kDatagram, f);
     }
     mbe_encoderDestroy(enc);
@@ -225,7 +282,7 @@ bool gen(const char* wav, const char* out, const std::string& src, const std::st
     return true;
 }
 
-bool rx(const char* in, const char* out, int delay, bool shuffle, bool drop) {
+bool rx(const char* in, const char* out, int delay, bool shuffle, bool drop, bool ysf) {
     FILE* f = std::fopen(in, "rb");
     if (!f) return false;
     std::vector<std::vector<uint8_t>> dgrams;
@@ -242,6 +299,7 @@ bool rx(const char* in, const char* out, int delay, bool shuffle, bool drop) {
     if (drop && dgrams.size() > 20) dgrams.erase(dgrams.begin() + 15);
 
     Receiver r;
+    r.ysf = ysf;
     size_t bad = 0;
     for (auto& g : dgrams) {
         if (std::memcmp(g.data(), "YSFD", 4) != 0) {
@@ -253,8 +311,8 @@ bool rx(const char* in, const char* out, int delay, bool shuffle, bool drop) {
     }
     r.flush();
     if (bad) std::fprintf(stderr, "skipped %zu non-YSFD datagrams\n", bad);
-    std::printf("decoded %zu frames, %zu silence frames, %.2f s of audio\n", r.decoded, r.silences,
-                double(r.pcm.size()) / 8000.0);
+    std::printf("decoded %zu frames (%zu datagrams with good FICH), %zu silence frames, %.2f s\n",
+                r.decoded, r.fichOk, r.silences, double(r.pcm.size()) / 8000.0);
     return writeWav(out, r.pcm, 8000);
 }
 
@@ -413,9 +471,9 @@ int loopbackCmd(const char* in, int port) {
 int main(int argc, char** argv) {
     if (argc < 3) {
         std::fprintf(stderr, "%s", R"(usage:
-  ysf_rx gen  in.wav out.ysfd [--src CALL] [--dst CALL]
-  ysf_rx rx   in.ysfd out.wav [--delay N] [--shuffle]
-  ysf_rx selftest in.wav [--delay N]
+  ysf_rx gen  in.wav out.ysfd [--src CALL] [--dst CALL] [--payload ysf|synthetic]
+  ysf_rx rx   in.ysfd out.wav [--delay N] [--shuffle] [--payload ysf|synthetic]
+  ysf_rx selftest in.wav [--delay N] [--payload ysf|synthetic]
   ysf_rx loopback in.ysfd [--port N]
   ysf_rx connect --host H [--port N] [--record out.ysfd] [--count K]
                  (callsign from YSF_CALLSIGN; refuses without one)
@@ -424,7 +482,7 @@ int main(int argc, char** argv) {
     }
     std::string cmd = argv[1];
     int delay = 4;
-    bool shuffle = false, drop = false;
+    bool shuffle = false, drop = false, ysf = true;
     std::string src = "N0CALL", dst = "ALL";
     for (int i = 3; i + 1 < argc; ++i) {
         std::string a = argv[i];
@@ -433,10 +491,11 @@ int main(int argc, char** argv) {
         else if (a == "--dst") dst = argv[++i];
     }
     for (int i = 3; i < argc; ++i)
-        { std::string a = argv[i]; if (a == "--shuffle") shuffle = true; if (a == "--drop") drop = true; }
+        { std::string a = argv[i]; if (a == "--shuffle") shuffle = true; if (a == "--drop") drop = true;
+          if (a == "--payload" && i + 1 < argc) ysf = std::string(argv[++i]) != "synthetic"; }
 
-    if (cmd == "gen") return gen(argv[2], argv[3], src, dst) ? 0 : 1;
-    if (cmd == "rx") return rx(argv[2], argv[3], delay, shuffle, drop) ? 0 : 1;
+    if (cmd == "gen") return gen(argv[2], argv[3], src, dst, ysf) ? 0 : 1;
+    if (cmd == "rx") return rx(argv[2], argv[3], delay, shuffle, drop, ysf) ? 0 : 1;
     if (cmd == "loopback") {
         int port = 4200;
         for (int i = 3; i + 1 < argc; ++i)
@@ -462,10 +521,10 @@ int main(int argc, char** argv) {
     }
     if (cmd == "selftest") {
         std::string tmp = std::string(argv[2]) + ".ysfd";
-        if (!gen(argv[2], tmp.c_str(), src, dst)) return 1;
-        if (!rx(tmp.c_str(), "/tmp/ysf_rx_clean.wav", delay, false, false)) return 1;
-        if (!rx(tmp.c_str(), "/tmp/ysf_rx_jitter.wav", delay, true, false)) return 1;
-        if (!rx(tmp.c_str(), "/tmp/ysf_rx_loss.wav", delay, false, true)) return 1;
+        if (!gen(argv[2], tmp.c_str(), src, dst, ysf)) return 1;
+        if (!rx(tmp.c_str(), "/tmp/ysf_rx_clean.wav", delay, false, false, ysf)) return 1;
+        if (!rx(tmp.c_str(), "/tmp/ysf_rx_jitter.wav", delay, true, false, ysf)) return 1;
+        if (!rx(tmp.c_str(), "/tmp/ysf_rx_loss.wav", delay, false, true, ysf)) return 1;
         std::printf("envelope correlation vs input: clean %.4f, reordered+dup %.4f\n",
                     envelopeCorrelation(argv[2], "/tmp/ysf_rx_clean.wav"),
                     envelopeCorrelation(argv[2], "/tmp/ysf_rx_jitter.wav"));
