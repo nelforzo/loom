@@ -302,65 +302,109 @@ position`, `Only Data with position`, `Voice&Data with position`.
 second dispatch. The bytes are high-entropy and are copied, not XORed, so they
 look like a masking/erase pattern rather than a key. Unresolved.
 
-### 5.6 Relay registration is the `RR` TLV text record
+### 5.6 The `RR` TLV header (sender identity prefix)
 
-The relay session does not start with a binary frame. It starts with a **text
-record beginning with `RR`**, built by `0x4b4820` and parsed by `0x4b46e0`.
+`RR` records are not unique to registration. The builder `0x4b4820` has about
+twenty call sites (`0x415945`, `0x4166D0`, `0x436099`, `0x43E7CD`, `0x4481ED`,
+`0x465397`, `0x491F70`, `0x497168`, `0x4A4F80`, ...), and the parser
+`0x4b46e0` runs on every inbound message that starts with `"RR"`. It is a
+general **identity prefix** carried in front of messages, not a handshake-only
+record.
 
-Record grammar (all numeric fields are ASCII hex):
+Grammar (all numeric fields are ASCII hex):
 
 ```
 "RR" <seq:4> <type:2> { <code:2> <len:2> <data:len bytes> }*
 ```
 
-- `<seq>` is 0 in the builder (`%04X` fed a constant 0); it may be a sequence
-  number in other messages.
-- `<type>` is `00` in the builder.
-- The TLV stream starts at offset 8, which is exactly where the parser starts
-  (`GetCodeArray` skips the first 8 characters).
+- The TLV stream starts at offset 8, which is where `GetCodeArray` starts
+  scanning.
+- `<seq>` and `<type>` are written as constants `0000` and `00` by this
+  builder, and **nothing on the client side reads them** — the parser starts
+  after them and the dispatcher only checks bytes 0..1. They are almost
+  certainly sender bookkeeping (sequence/correlation) consumed elsewhere.
 - `<len>` is `%02X`, so a field longer than 255 bytes would corrupt the record;
-  the real fields are 7 bytes, so this never triggers.
+  real fields are 7 bytes.
 
-Field table (codes recovered from the parser's argument triples and from the
-builder's constants):
+Field table (from the parser's argument triples and the builder's constants):
 
 | code | max len | content | source in the builder |
 |---|---:|---|---|
 | `A0` | 7 + NUL | client identity, the 7-byte string at `0x2F1C7EE` | `struct+0` |
 | `B7` | 7 + NUL | session / node id, 7-byte string at `session+0x6D` | `struct+8` |
-| `BE` | 4 hex | session field `+0x38` (connection / channel index), `%04X` | `struct+0x10` |
+| `BE` | 4 hex | session field `+0x38`, `%04X` | `struct+0x10` |
 
-So a registration record is e.g.
-`RR000000` + `A0`+`07`+`<identity>` + `B7`+`07`+`<session id>` + `BE`+`04`+`<index>`.
+So a record reads e.g.
+`RR000000` + `A0`+`07`+`<identity>` + `B7`+`07`+`<session id>` + `BE`+`04`+`<value>`.
 
 How the parser is driven: `0x4b46e0` calls `UdpComFuncs.dll!GetCodeArray(str, 0,
-0xA0, buf0, 8, 0xB7, buf1, 8, 0xBE, buf2, 0x14, -1)`. The export (RVA
-`0x1E10` in that DLL) takes `(code, dest, maxlen)` triples, starts scanning at
-`str+8`, reads a 2-hex-digit code and a 2-hex-digit length, copies at most
-`maxlen-1` bytes, and advances by `4 + len`. Codes `>= 0xFE` terminate. The
-parser then returns `20 + strlen(buf0) + strlen(buf1) + strlen(buf2)` — the
-exact byte length of the record — and the dispatcher `0x4c1c70` removes that
-many bytes from the front of the stream before re-dispatching.
+0xA0, buf0, 8, 0xB7, buf1, 8, 0xBE, buf2, 0x14, -1)`. That export (RVA
+`0x1E10`) takes `(code, dest, maxlen)` triples, starts at `str+8`, reads a
+2-hex code and 2-hex length, copies at most `maxlen-1` bytes, and advances by
+`4 + len`; codes `>= 0xFE` stop it. The parser returns
+`20 + strlen(buf0) + strlen(buf1) + strlen(buf2)` — the exact record length —
+and `0x4c1c70` removes that many bytes from the front of the stream before
+re-dispatching. The record is therefore a prefix to the binary payload, not an
+alternative to it.
 
-Assembly and delivery (unchanged from the previous trace):
+The three parsed fields are then handed to `0x4c0bc0`, which compares the
+identity against the local IDs (`session+0x6D` and `session+0xE9`) and uses the
+result to decide whether the following payload is handled locally — i.e. the
+prefix is used to identify/authorise the sender of the message that follows.
+
+Assembly and delivery:
 
 - `0x496bd0` fills the struct (identity, session id, `session+0x38`) and calls
   the builder at `0x497168`, `0x4971d4`, `0x497240`, `0x49732d`.
-- `0x497930` retries registration on a timer until the state leaves "not
-  registered"; `0x491ab0` is the periodic variant.
+- `0x497930` retries on a timer until the state leaves "not registered";
+  `0x491ab0` is the periodic variant.
 - both end in `0x445fc0`, which treats `[session+0x9C8]` as an interface and
   calls `vtable+0x40(text, len, 0)`.
-- for the relay channel that method is `0x4FE210`: it refuses when the state
-  byte `+0x8F == 'D'` (disconnected), refuses lengths `>= 0x5DC` (1500), and
-  queues via `0x551F34`.
-- the queue is drained by `0x436510`, which prepends the 16-bit big-endian
+- for that channel the method is `0x4FE210`: it refuses when the state byte
+  `+0x8F == 'D'` (disconnected), refuses lengths `>= 0x5DC` (1500), and posts
+  the write through `0x551F34`.
+- the queue ultimately drained by `0x436510` prepends the 16-bit big-endian
   length (5.1).
 
-**Conclusion:** the first client->relay payload is the `RR` TLV text record,
-carried as `[u16 BE length][text]`; the relay's `RR` replies are parsed by the
-same field table and stripped from the front of the stream before the binary
-dispatcher runs. This is static inference from the send path — it has not been
-observed on the wire, and the project does not intend to send it.
+Still unknown: `<seq>`/`<type>` semantics on the wire, and exactly what
+`session+0x38` (`BE`) identifies. It is *not* an index into the endpoint table
+below — that index is only used when the channel objects are created — so `BE`
+is an opaque per-connection value.
+
+### 5.7 Endpoint / port table (verified)
+
+The port constants live in a table at `.data 0x7C3910`, 11 entries of
+`0x2C` bytes:
+
+```
++0x00 u32 port
++0x04 u32 kind        'U' (0x55) = UDP, 'S' (0x53) = stream/server
++0x08 u32 reserved
++0x0C char name[20]
++0x20 u32 flags       (0, or 0x00010000 for the room/voice paths)
++0x24 u32 reserved
++0x28 u32 reserved
+```
+
+| # | port | kind | name |
+|--:|---:|:--:|---|
+| 0 | 46100 | U | `ILS_VSR_CMD_PORT` |
+| 1 | 46112 | U | `VSR_VSR_CMD_PORT` |
+| 2 | 46110 | U | `VSR_VSR_VOICE_PORT` |
+| 3 | 46122 | U | `VSR_ROOM_CMD_PORT` |
+| 4 | 46120 | U | `VSR_ROOM_VOICE_PORT` |
+| 5 | 46114 | U | `VSR_VSR_CONT_PORT` |
+| 6 | 46160 | U | `USER_VSR_CMD_PORT` |
+| 7 | 49710 | U | `ILS_MYMCU_CMD_PORT` |
+| 8 | 46132 | U | `VSR_MYMCU_CMD_PORT` |
+| 9 | 46130 | U | `VSR_MYMCU_VOICE_PORT` |
+| 10 | 46190 | S | `WIRES_HTTP_PORT` |
+
+Readers: `0x4FEDA0` (`port = table[index].port`), `0x4FEDC0` (`kind`), and
+`0x50327D`, which walks the table and creates one channel object per entry
+(ctor `0x502290`, vtables `0x732B1C`/`0x7329F4`) until `kind == 0`.
+This confirms the phase-1 port table exactly, including `49710`, which was
+previously marked unverified.
 
 ## 6. Open items
 
