@@ -1,0 +1,326 @@
+// ysf_rx — headless YSF receive-path harness (private research tool).
+//
+// Validates the parts that do not need a network or an identity:
+//   * 155-byte "YSFD" datagram framing
+//   * an 8-bit sequence byte at payload-1
+//   * a reordering jitter buffer with duplicate / late / loss handling
+//   * AMBE+2 decode and 8 kHz WAV output through mbevocoder
+//
+// Payload mode is SYNTHETIC and deliberately not the on-air YSF layout: each
+// 120-byte payload is 5 blocks of 24 bytes, matching YSF's 5 x 20 ms cadence,
+// with the 9 AMBE-3000R channel bytes in each block's first 9 bytes. The real
+// YSF payload additionally carries FICH, interleaving and whitening; that layer
+// is not implemented here and the tool says so.
+//
+// Build:
+//   cmake --build artifacts/vendor/mbevocoder/build --target mbevocoder
+//   clang++ -std=c++17 -O2 tools/ysf_rx.cpp \
+//       -I artifacts/vendor/mbevocoder/include \
+//       artifacts/vendor/mbevocoder/build/libmbevocoder.a -lc++ -o /tmp/ysf_rx
+//
+// Usage:
+//   ysf_rx gen  in.wav out.ysfd [--src CALL] [--dst ALL]
+//   ysf_rx rx   in.ysfd out.wav [--delay N]
+//   ysf_rx selftest in.wav [--delay N]
+
+#include <mbevocoder/mbevocoder.h>
+
+#include <algorithm>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <vector>
+
+namespace {
+
+constexpr size_t kDatagram = 155;
+constexpr size_t kHeader = 35;
+constexpr size_t kPayload = 120;
+constexpr size_t kBlocks = 5;
+constexpr size_t kBlock = 24;
+constexpr size_t kAmbeBytes = 9;
+constexpr int kFrameSamples = 160;
+
+struct Wav {
+    std::vector<int16_t> pcm;
+    uint32_t rate = 8000;
+};
+
+bool readWav(const char* path, Wav& out) {
+    FILE* f = std::fopen(path, "rb");
+    if (!f) return false;
+    uint8_t h[44];
+    if (std::fread(h, 1, sizeof h, f) != sizeof h || std::memcmp(h, "RIFF", 4) ||
+        std::memcmp(h + 8, "WAVE", 4)) {
+        std::fclose(f);
+        return false;
+    }
+    out.rate = h[24] | (h[25] << 8) | (h[26] << 16) | (uint32_t(h[27]) << 24);
+    uint16_t channels = h[22] | (h[23] << 8);
+    uint16_t bits = h[34] | (h[35] << 8);
+    if (channels != 1 || bits != 16) {
+        std::fprintf(stderr, "wav must be mono 16-bit (got %u ch %u bit)\n", channels, bits);
+        std::fclose(f);
+        return false;
+    }
+    std::fseek(f, 0, SEEK_END);
+    long size = std::ftell(f);
+    std::fseek(f, 44, SEEK_SET);
+    out.pcm.resize((size - 44) / 2);
+    std::fread(out.pcm.data(), 2, out.pcm.size(), f);
+    std::fclose(f);
+    return true;
+}
+
+bool writeWav(const char* path, const std::vector<int16_t>& pcm, uint32_t rate) {
+    FILE* f = std::fopen(path, "wb");
+    if (!f) return false;
+    uint32_t data = uint32_t(pcm.size() * 2);
+    uint32_t riff = 36 + data;
+    auto u32 = [&](uint32_t v) { std::fwrite(&v, 4, 1, f); };
+    auto u16 = [&](uint16_t v) { std::fwrite(&v, 2, 1, f); };
+    std::fwrite("RIFF", 1, 4, f);
+    u32(riff);
+    std::fwrite("WAVEfmt ", 1, 8, f);
+    u32(16);
+    u16(1);
+    u16(1);
+    u32(rate);
+    u32(rate * 2);
+    u16(2);
+    u16(16);
+    std::fwrite("data", 1, 4, f);
+    u32(data);
+    std::fwrite(pcm.data(), 2, pcm.size(), f);
+    std::fclose(f);
+    return true;
+}
+
+void setCall(char* dst, const std::string& call) {
+    std::memset(dst, ' ', 10);
+    std::memcpy(dst, call.data(), std::min<size_t>(10, call.size()));
+}
+
+void packDatagram(uint8_t* d, uint8_t seq, const std::string& src, const std::string& dst,
+                  const uint8_t ambe[kBlocks][kAmbeBytes]) {
+    std::memset(d, 0, kDatagram);
+    std::memcpy(d, "YSFD", 4);
+    setCall(reinterpret_cast<char*>(d + 4), src);
+    setCall(reinterpret_cast<char*>(d + 14), src);
+    setCall(reinterpret_cast<char*>(d + 24), dst);
+    d[34] = seq;
+    for (size_t i = 0; i < kBlocks; ++i)
+        std::memcpy(d + kHeader + i * kBlock, ambe[i], kAmbeBytes);
+}
+
+struct Receiver {
+    std::vector<int16_t> pcm;
+    mbe_parms cur{}, prev{}, prevEnh{};
+    size_t decoded = 0, silences = 0;
+    uint8_t highest = 0, next = 0, startSeq = 0;
+    bool started = false;
+
+    Receiver() { mbe_initMbeParms(&cur, &prev, &prevEnh); }
+
+    void decodeBlock(const uint8_t* ambe9) {
+        char bits[72], fr[4][24], d[49];
+        for (int i = 0; i < 72; ++i)
+            bits[i] = (ambe9[i / 8] >> (7 - (i & 7))) & 1;
+        if (mbe_ambeFrameFromBits(MBE_LAYOUT_DMR, bits, fr) != 0) {
+            silence();
+            return;
+        }
+        mbe_process_result res{};
+        short out[kFrameSamples] = {};
+        mbe_processAmbe3600x2450Frame(out, &res, fr, d, &cur, &prev, &prevEnh);
+        pcm.insert(pcm.end(), out, out + kFrameSamples);
+        ++decoded;
+    }
+
+    void silence() {
+        pcm.insert(pcm.end(), kFrameSamples, 0);
+        ++silences;
+    }
+
+    // Ordered emit with an 8-bit sequence and a fixed look-ahead. `next` is
+    // the sequence number that will be emitted next; anything older is either
+    // already played or too late to be useful.
+    void push(uint8_t seq, const uint8_t* payload, int delay) {
+        if (!started) {
+            started = true;
+            highest = seq;
+            startSeq = seq;
+            next = uint8_t(seq - delay);  // pre-roll slots are skipped, not silenced
+        } else {
+            int8_t d = int8_t(seq - highest);
+            if (d > 0)
+                highest = seq;
+            else if (d < -64)
+                return;  // late by more than half the sequence space
+        }
+        if (int8_t(seq - next) < 0) return;  // already emitted
+        bool known = false;
+        for (auto& p : pending) known = known || p.first == seq;
+        if (!known)
+            pending.emplace_back(seq, std::vector<uint8_t>(payload, payload + kPayload));
+
+        const uint8_t target = uint8_t(highest - delay);
+        while (int8_t(target - next) >= 0) {
+            auto it = std::find_if(pending.begin(), pending.end(),
+                                   [&](const auto& p) { return p.first == next; });
+            if (it != pending.end()) {
+                for (size_t i = 0; i < kBlocks; ++i) decodeBlock(&it->second[i * kBlock]);
+                pending.erase(it);
+            } else if (int8_t(next - startSeq) >= 0) {
+                for (size_t i = 0; i < kBlocks; ++i) silence();
+            }
+            ++next;
+        }
+    }
+
+    void flush() {
+        std::sort(pending.begin(), pending.end(),
+                  [](const auto& a, const auto& b) { return int8_t(a.first - b.first) < 0; });
+        for (auto& p : pending) {
+            if (int8_t(p.first - next) < 0) continue;
+            for (size_t i = 0; i < kBlocks; ++i) decodeBlock(&p.second[i * kBlock]);
+        }
+        pending.clear();
+    }
+
+    std::vector<std::pair<uint8_t, std::vector<uint8_t>>> pending;
+};
+
+bool gen(const char* wav, const char* out, const std::string& src, const std::string& dst) {
+    Wav in;
+    if (!readWav(wav, in)) return false;
+    if (in.rate != 8000) {
+        std::fprintf(stderr, "input must be 8 kHz (got %u)\n", in.rate);
+        return false;
+    }
+    mbe_encoder* enc = mbe_encoderCreate(MBE_RATE_AMBE3600x2450, nullptr);
+    if (!enc) return false;
+    FILE* f = std::fopen(out, "wb");
+    if (!f) return false;
+    uint8_t seq = 0;
+    size_t frames = in.pcm.size() / kFrameSamples;
+    for (size_t base = 0; base < frames; base += kBlocks) {
+        uint8_t ambe[kBlocks][kAmbeBytes] = {};
+        for (size_t i = 0; i < kBlocks && base + i < frames; ++i)
+            mbe_encoderEncodeDvsi(enc, &in.pcm[(base + i) * kFrameSamples], ambe[i]);
+        uint8_t d[kDatagram];
+        packDatagram(d, seq++, src, dst, ambe);
+        std::fwrite(d, 1, kDatagram, f);
+    }
+    mbe_encoderDestroy(enc);
+    std::fclose(f);
+    std::printf("%zu frames -> %zu datagrams\n", frames, size_t((frames + kBlocks - 1) / kBlocks));
+    return true;
+}
+
+bool rx(const char* in, const char* out, int delay, bool shuffle, bool drop) {
+    FILE* f = std::fopen(in, "rb");
+    if (!f) return false;
+    std::vector<std::vector<uint8_t>> dgrams;
+    uint8_t d[kDatagram];
+    while (std::fread(d, 1, kDatagram, f) == kDatagram) dgrams.emplace_back(d, d + kDatagram);
+    std::fclose(f);
+
+    if (shuffle && dgrams.size() > 4) {
+        // Reorder inside the jitter window and duplicate one datagram. No loss,
+        // so the audio timeline must be intact afterwards.
+        for (size_t i = 0; i + 1 < dgrams.size(); i += 2) std::swap(dgrams[i], dgrams[i + 1]);
+        if (dgrams.size() > 10) dgrams.insert(dgrams.begin() + 5, dgrams[4]);
+    }
+    if (drop && dgrams.size() > 20) dgrams.erase(dgrams.begin() + 15);
+
+    Receiver r;
+    size_t bad = 0;
+    for (auto& g : dgrams) {
+        if (std::memcmp(g.data(), "YSFD", 4) != 0) {
+            ++bad;
+            continue;
+        }
+        char seq = char(g[34]);
+        r.push(uint8_t(seq), g.data() + kHeader, delay);
+    }
+    r.flush();
+    if (bad) std::fprintf(stderr, "skipped %zu non-YSFD datagrams\n", bad);
+    std::printf("decoded %zu frames, %zu silence frames, %.2f s of audio\n", r.decoded, r.silences,
+                double(r.pcm.size()) / 8000.0);
+    return writeWav(out, r.pcm, 8000);
+}
+
+double envelopeCorrelation(const char* aPath, const char* bPath) {
+    Wav a, b;
+    if (!readWav(aPath, a) || !readWav(bPath, b)) return -2;
+    auto env = [](const Wav& w) {
+        std::vector<double> e;
+        for (size_t i = 0; i + kFrameSamples <= w.pcm.size(); i += kFrameSamples) {
+            double s = 0;
+            for (int j = 0; j < kFrameSamples; ++j) s += double(w.pcm[i + j]) * w.pcm[i + j];
+            e.push_back(std::sqrt(s / kFrameSamples));
+        }
+        return e;
+    };
+    std::vector<double> ea = env(a), eb = env(b);
+    double best = -2;
+    for (int lag = 0; lag < 10; ++lag) {
+        size_t n = std::min(ea.size(), eb.size() - size_t(lag));
+        if (n < 10) break;
+        double ma = 0, mb = 0;
+        for (size_t i = 0; i < n; ++i) { ma += ea[i]; mb += eb[i + lag]; }
+        ma /= n; mb /= n;
+        double num = 0, da = 0, db = 0;
+        for (size_t i = 0; i < n; ++i) {
+            num += (ea[i] - ma) * (eb[i + lag] - mb);
+            da += (ea[i] - ma) * (ea[i] - ma);
+            db += (eb[i + lag] - mb) * (eb[i + lag] - mb);
+        }
+        if (da > 0 && db > 0) best = std::max(best, num / std::sqrt(da * db));
+    }
+    return best;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    if (argc < 3) {
+        std::fprintf(stderr, "%s", R"(usage:
+  ysf_rx gen  in.wav out.ysfd [--src CALL] [--dst CALL]
+  ysf_rx rx   in.ysfd out.wav [--delay N] [--shuffle]
+  ysf_rx selftest in.wav [--delay N]
+)");
+        return 2;
+    }
+    std::string cmd = argv[1];
+    int delay = 4;
+    bool shuffle = false, drop = false;
+    std::string src = "N0CALL", dst = "ALL";
+    for (int i = 3; i + 1 < argc; ++i) {
+        std::string a = argv[i];
+        if (a == "--delay") delay = std::atoi(argv[++i]);
+        else if (a == "--src") src = argv[++i];
+        else if (a == "--dst") dst = argv[++i];
+    }
+    for (int i = 3; i < argc; ++i)
+        { std::string a = argv[i]; if (a == "--shuffle") shuffle = true; if (a == "--drop") drop = true; }
+
+    if (cmd == "gen") return gen(argv[2], argv[3], src, dst) ? 0 : 1;
+    if (cmd == "rx") return rx(argv[2], argv[3], delay, shuffle, drop) ? 0 : 1;
+    if (cmd == "selftest") {
+        std::string tmp = std::string(argv[2]) + ".ysfd";
+        if (!gen(argv[2], tmp.c_str(), src, dst)) return 1;
+        if (!rx(tmp.c_str(), "/tmp/ysf_rx_clean.wav", delay, false, false)) return 1;
+        if (!rx(tmp.c_str(), "/tmp/ysf_rx_jitter.wav", delay, true, false)) return 1;
+        if (!rx(tmp.c_str(), "/tmp/ysf_rx_loss.wav", delay, false, true)) return 1;
+        std::printf("envelope correlation vs input: clean %.4f, reordered+dup %.4f\n",
+                    envelopeCorrelation(argv[2], "/tmp/ysf_rx_clean.wav"),
+                    envelopeCorrelation(argv[2], "/tmp/ysf_rx_jitter.wav"));
+        return 0;
+    }
+    std::fprintf(stderr, "unknown command\n");
+    return 2;
+}

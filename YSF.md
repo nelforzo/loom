@@ -108,14 +108,52 @@ operator and is deliberately not decided by this document.
 Keep transport, jitter buffer and audio separate from the codec, so the
 WIRES-X findings can be reused if a node identity ever becomes available.
 
-## 6. Next concrete actions
+## 6. Headless receiver (transport, jitter, decode, WAV)
 
-1. Wrap the validated pipeline in a headless receiver: UDP in → jitter buffer →
-   decoder → write WAV; run it against a test stream.
-2. Only then add CoreAudio output, then the menu-bar UI.
-3. Choose the reflector-list source and the callsign policy with the operator.
+`tools/ysf_rx.cpp` implements the receive path without any network or identity:
 
----
+- `gen in.wav out.ysfd` — encodes 8 kHz PCM to AMBE-3000R channel bytes, packs
+  155-byte `YSFD` datagrams (source at `+4`, destination at `+24`, sequence
+  byte at `+34`, 120-byte payload at `+35`) and writes them to a file.
+- `rx in.ysfd out.wav [--delay N] [--shuffle] [--drop]` — validates the magic
+  and length, feeds an 8-bit-sequence jitter buffer with a fixed look-ahead,
+  decodes each block and writes a WAV. Reordered, duplicated and late datagrams
+  are corrected; a gap produces exactly one block of silence.
+- `selftest in.wav` — runs clean, reordered+duplicated, and one-datagram-lost
+  scenarios and reports frame counts and envelope correlation.
 
-*No Yaesu or reflector service was contacted for this step. The only network
-activity was cloning a public GitHub repository.*
+`tools/ysf_rx_selftest.sh` builds everything and reproduces the run.
+
+Measured on a 5.4 s speech sample (54 datagrams, 270 frames):
+
+| Scenario | Decoded | Silence | Envelope corr. vs input |
+|---|---:|---:|---:|
+| clean | 270 | 0 | 0.9448 |
+| reordered + duplicate | 270 | 0 | 0.9448 |
+| one datagram lost | 265 | 5 | (timeline shifts by 100 ms) |
+
+The reordered run producing exactly the clean result is the point: the jitter
+buffer restores order and drops the duplicate without touching the audio.
+
+**Deliberate limitation.** The 120-byte payload is synthetic: 5 blocks of 24
+bytes (matching YSF's 5 x 20 ms cadence) with the 9 AMBE-3000R bytes in the
+first 9 bytes of each block. Real YSF payloads additionally carry the 100-bit
+FICH and a 5 x 104-bit interleaved, whitened voice channel. That layer is **not
+implemented**, so this harness does not yet parse real traffic and is not
+protocol-compatible.
+
+## 7. Next concrete actions
+
+1. **Implement the real YSF DN payload layer**: FICH decode (Golay-protected
+   frame information: FI, DT, FN, FT), the `INTERLEAVE_TABLE_26_4`
+   de-interleave, the 13-byte whitening sequence, and the V/D mode 1 and 2
+   extraction of the 72-bit AMBE frame. The local GPL-3.0 reference
+   (`~/Developer/DroidStar`, `ysf.cpp` / `YSFFICH.cpp`) has a working
+   implementation to port from, and its provenance should be recorded in the
+   file header.
+2. **Validate against reality**: either a recorded `YSFD` capture, or a live
+   receive-only session once the callsign policy is settled. Packing and
+   unpacking both written by us would cancel each other's bugs, so a real
+   capture is the only honest test of protocol compatibility.
+3. Then CoreAudio output, then the menu-bar UI.
+
