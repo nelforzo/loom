@@ -233,12 +233,28 @@ Fusion Japan, YSF172) route per room and need a room/DG-ID link; the XLX/URF
 modules (URF098, XLX296) stream to any connected client. Room linking is not
 implemented.
 
-## 9. Next concrete actions
+## 9. Live playback (CoreAudio)
 
-1. **CoreAudio output**: feed the jitter buffer into `AVAudioEngine` on a 20 ms
-   cadence, with underrun → silence and resampling to the device rate.
-2. **Live decode mode**: `connect --play` so a reflector can be listened to
-   directly instead of record-then-decode.
-3. Menu-bar UI, then the reflector directory.
-4. Optional: room/DG-ID linking for the networks that need it.
+`ysf_rx play --host H[:port] [--delay N]` connects, jitter-buffers, decodes and
+plays live:
+
+- CoreAudio `AudioQueue`, 8 kHz mono signed 16-bit, two 80 ms buffers; the
+  queue's own converter handles the device rate.
+- a 3-second ring buffer between the decoder and the audio callback; the
+  callback fills with silence on underrun, so a gap is a quiet gap, not a
+  stutter.
+- the jitter buffer is the same one the file path uses; Ctrl-C flushes pending
+  frames, drains the queue and prints a summary.
+- callsign still comes only from `YSF_CALLSIGN`.
+
+Verified locally by replaying the real URF098 capture through the loopback
+reflector: 20 datagrams, 90 frames played, no dropouts.
+
+## 10. Next concrete actions
+
+1. **Menu-bar UI**: status, source callsign from the DCH and FICH frame info,
+   mute, level.
+2. Reflector directory inside the app (the DVRef list has host/port/dashboard
+   per designator).
+3. Optional: room/DG-ID linking for Worldlink/Europelink-style networks.
 

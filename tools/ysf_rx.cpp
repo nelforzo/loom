@@ -34,6 +34,8 @@
 #include <unistd.h>
 #include <ctime>
 #include <csignal>
+#include <mutex>
+#include <AudioToolbox/AudioToolbox.h>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -149,12 +151,22 @@ struct Receiver {
         mbe_process_result res{};
         short out[kFrameSamples] = {};
         mbe_processAmbe3600x2450Frame(out, &res, fr, d, &cur, &prev, &prevEnh);
-        pcm.insert(pcm.end(), out, out + kFrameSamples);
+        emit(out, kFrameSamples);
         ++decoded;
     }
 
+    // Live playback: when set, decoded audio goes here instead of `pcm`.
+    void (*sink)(void*, const int16_t*, size_t) = nullptr;
+    void* sinkCtx = nullptr;
+
+    void emit(const int16_t* p, size_t n) {
+        if (sink) sink(sinkCtx, p, n);
+        else pcm.insert(pcm.end(), p, p + n);
+    }
+
     void silence() {
-        pcm.insert(pcm.end(), kFrameSamples, 0);
+        const int16_t zero[kFrameSamples] = {};
+        emit(zero, kFrameSamples);
         ++silences;
     }
 
@@ -181,7 +193,7 @@ struct Receiver {
             mbe_process_result res{};
             short out[kFrameSamples] = {};
             mbe_processAmbe2450Data(out, &res, d, &cur, &prev, &prevEnh);
-            pcm.insert(pcm.end(), out, out + kFrameSamples);
+            emit(out, kFrameSamples);
             ++decoded;
         }
     }
@@ -520,6 +532,141 @@ int loopbackCmd(const char* in, int port) {
     return 0;
 }
 
+
+// ---------------------------------------------------------------------------
+// Live playback: a small ring buffer feeding a CoreAudio output queue.
+// ---------------------------------------------------------------------------
+struct Ring {
+    std::vector<int16_t> buf;
+    size_t head = 0, tail = 0;
+    std::mutex m;
+    explicit Ring(size_t n) : buf(n, 0) {}
+
+    void push(const int16_t* p, size_t n) {
+        std::lock_guard<std::mutex> lk(m);
+        for (size_t i = 0; i < n; ++i) {
+            buf[head] = p[i];
+            head = (head + 1) % buf.size();
+            if (head == tail) tail = (tail + 1) % buf.size();  // overwrite oldest
+        }
+    }
+
+    size_t pop(int16_t* p, size_t n) {
+        std::lock_guard<std::mutex> lk(m);
+        size_t i = 0;
+        while (i < n && tail != head) {
+            p[i++] = buf[tail];
+            tail = (tail + 1) % buf.size();
+        }
+        return i;
+    }
+};
+
+void ringWrite(void* ctx, const int16_t* p, size_t n) {
+    static_cast<Ring*>(ctx)->push(p, n);
+}
+
+void aqCallback(void* ud, AudioQueueRef q, AudioQueueBufferRef b) {
+    Ring* ring = static_cast<Ring*>(ud);
+    int16_t* out = static_cast<int16_t*>(b->mAudioData);
+    const size_t want = b->mAudioDataBytesCapacity / sizeof(int16_t);
+    size_t got = ring->pop(out, want);
+    if (got < want) std::memset(out + got, 0, (want - got) * sizeof(int16_t));
+    b->mAudioDataByteSize = UInt32(want * sizeof(int16_t));
+    AudioQueueEnqueueBuffer(q, b, 0, nullptr);
+}
+
+int playCmd(const char* host, int port, const char* callsignIn, int delay) {
+    std::string callsign = callsignIn;
+    int fd = openUdp(host, port, false);
+    if (fd < 0) {
+        std::fprintf(stderr, "cannot reach %s:%d\n", host, port);
+        return 1;
+    }
+
+    Ring ring(8000 * 3);  // 3 s
+    AudioStreamBasicDescription fmt{};
+    fmt.mSampleRate = 8000;
+    fmt.mFormatID = kAudioFormatLinearPCM;
+    fmt.mFormatFlags = kLinearPCMFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked;
+    fmt.mChannelsPerFrame = 1;
+    fmt.mBitsPerChannel = 16;
+    fmt.mBytesPerFrame = 2;
+    fmt.mBytesPerPacket = 2;
+    fmt.mFramesPerPacket = 1;
+
+    AudioQueueRef aq = nullptr;
+    if (AudioQueueNewOutput(&fmt, aqCallback, &ring, nullptr, nullptr, 0, &aq) != noErr) {
+        std::fprintf(stderr, "cannot open audio output\n");
+        return 1;
+    }
+    const UInt32 framesPerBuffer = 640;  // 80 ms
+    for (int i = 0; i < 2; ++i) {
+        AudioQueueBufferRef b = nullptr;
+        AudioQueueAllocateBuffer(aq, framesPerBuffer * 2, &b);
+        std::memset(b->mAudioData, 0, b->mAudioDataBytesCapacity);
+        b->mAudioDataByteSize = b->mAudioDataBytesCapacity;
+        AudioQueueEnqueueBuffer(aq, b, 0, nullptr);
+    }
+    AudioQueueStart(aq, nullptr);
+
+    std::signal(SIGINT, onSigInt);
+    std::printf("listening on %s:%d as %s (receive only, playing)\n", host, port,
+                callsign.c_str());
+    sendYsflp(fd, callsign);
+    time_t lastPing = time(nullptr), lastReport = lastPing;
+
+    Receiver r;
+    r.ysf = true;
+    r.sink = ringWrite;
+    r.sinkCtx = &ring;
+
+    int got = 0, other = 0;
+    uint8_t buf[2048];
+    while (!g_stop) {
+        fd_set rfds;
+        FD_ZERO(&rfds);
+        FD_SET(fd, &rfds);
+        struct timeval tv{0, 200000};
+        if (::select(fd + 1, &rfds, nullptr, nullptr, &tv) > 0) {
+            ssize_t n = ::recv(fd, buf, sizeof buf, 0);
+            if (n == 155 && std::memcmp(buf, "YSFD", 4) == 0) {
+                if (got == 0) {
+                    ysfdn::Payload p;
+                    if (ysfdn::decode(buf + 35, p)) {
+                        std::string who(p.dch, strnlen(p.dch, 10));
+                        while (!who.empty() && who.back() == ' ') who.pop_back();
+                        std::printf("  voice started (fi=%d fn=%d), DCH '%s'\n", p.fi, p.fn,
+                                    who.c_str());
+                    }
+                    std::fflush(stdout);
+                }
+                ++got;
+                r.push(uint8_t(buf[34] >> 1), buf + 35, delay);
+            } else if (n > 0) {
+                ++other;
+            }
+        }
+        if (time(nullptr) - lastPing >= 5) {
+            sendYsflp(fd, callsign);
+            lastPing = time(nullptr);
+        }
+        if (time(nullptr) - lastReport >= 10) {
+            std::printf("  ... %d voice datagrams, %zu frames played\n", got, r.decoded);
+            std::fflush(stdout);
+            lastReport = time(nullptr);
+        }
+    }
+
+    r.flush();  // push whatever is still buffered
+    AudioQueueStop(aq, false);
+    AudioQueueDispose(aq, true);
+    ::close(fd);
+    std::printf("stopped: %d voice datagrams, %zu frames, %d other packets\n", got, r.decoded,
+                other);
+    return got > 0 ? 0 : 1;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -530,6 +677,8 @@ int main(int argc, char** argv) {
   ysf_rx selftest in.wav [--delay N] [--payload ysf|synthetic]
   ysf_rx loopback in.ysfd [--port N, default 42000]
   ysf_rx connect --host H [--port N, default 42000] [--record out.ysfd] [--count K] [--seconds N] [--log packets.log]
+  ysf_rx play --host H [--port N, default 42000] [--delay N]
+              (callsign from YSF_CALLSIGN; live decode to the audio output)
                  (callsign from YSF_CALLSIGN; refuses without one)
 )");
         return 2;
@@ -590,6 +739,35 @@ int main(int argc, char** argv) {
             }
         }
         return connectCmd(hostStr.c_str(), port, record, count, seconds, logPath);
+    }
+    if (cmd == "play") {
+        const char* env = std::getenv("YSF_CALLSIGN");
+        if (!env || !*env) {
+            std::fprintf(stderr, "YSF_CALLSIGN is not set; refusing to connect\n");
+            return 2;
+        }
+        const char* host = nullptr;
+        int port = 42000, pd = 3;
+        bool portSet = false;
+        for (int i = 2; i + 1 < argc; ++i) {
+            std::string a = argv[i];
+            if (a == "--host") host = argv[++i];
+            else if (a == "--port") { port = std::atoi(argv[++i]); portSet = true; }
+            else if (a == "--delay") pd = std::atoi(argv[++i]);
+        }
+        if (!host) {
+            std::fprintf(stderr, "play needs --host\n");
+            return 2;
+        }
+        std::string h = host;
+        if (!portSet) {
+            size_t c = h.rfind(':');
+            if (c != std::string::npos && c + 1 < h.size() && h.find(':') == c) {
+                int q = std::atoi(h.c_str() + c + 1);
+                if (q > 0 && q < 65536) { port = q; h.resize(c); }
+            }
+        }
+        return playCmd(h.c_str(), port, env, pd);
     }
     if (cmd == "selftest") {
         std::string tmp = std::string(argv[2]) + ".ysfd";

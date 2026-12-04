@@ -33,7 +33,7 @@ clang++ -std=c++17 -O2 "$ROOT/tools/ysf_rx.cpp" "$ROOT/tools/ysf_dn.cpp" \
     "$ROOT/third_party/ysf/YSFConvolution.cpp" "$ROOT/third_party/ysf/Golay24128.cpp" \
     "$ROOT/third_party/ysf/CRCenc.cpp" "$ROOT/third_party/ysf/YSFFICH.cpp" \
     -I "$VENDOR/include" -I "$VENDOR/build/include" -I "$ROOT/tools" -I "$ROOT/third_party/ysf" \
-    "$VENDOR/build/libmbevocoder.a" -o "$WORK/ysf_rx"
+    "$VENDOR/build/libmbevocoder.a" -framework AudioToolbox -o "$WORK/ysf_rx"
 
 say -o "$WORK/speech.aiff" \
     "Testing the headless Y S F receiver. Alpha bravo charlie delta echo foxtrot."
