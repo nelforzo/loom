@@ -197,67 +197,92 @@ file is not rewritten often even though the relay pool churns every minute.
 
 ---
 
-## 5. Wire framing (partially recovered, static only)
+## 5. Wire framing (recovered, static only)
 
 No traffic was captured and nothing was written to any WIRES-X service. All of
-the below comes from the send and receive paths in `WIRES_X.EXE`. Anything
-still ambiguous is marked as such.
+this comes from the send and receive paths in `WIRES_X.EXE`. The two sides now
+reconcile; the earlier "two framings" caveat is resolved in 5.4.
 
-### 5.1 The `RAW` container is built by the client
+### 5.1 Stream framing: 16-bit big-endian length prefix
 
-The earlier guess that the client only consumes `RAW` was wrong. The builder is
-`0x435400`:
+A queued packet is `[u16 BE length][payload]`. The builder allocates the payload
+and patches the length last (`0x43593f`, `ebx - start - 2`), then appends the
+buffer pointer to the session vector at `+0x330` (`0x5198ad`).
+
+The transmit loop `0x436510` walks that vector and, for each item:
+
+- reads `length = (item[0] << 8) | item[1]`,
+- sets `iobuf+0x3C = length`, `iobuf+0x40 = item + 2`,
+- submits it to the I/O layer (`0x465f40`, message `0x50B`).
+
+So the length prefix never reaches the dispatcher: the receive buffer starts at
+the payload. This is what made the send and receive layouts look incompatible.
+
+### 5.2 Payload layout for message type `0x0001`
+
+Payload offsets (after the 2-byte length prefix):
+
+```
++0   u16 BE message type      0x0001 (0x0011 = same with a 6-byte extension)
++2   u16 BE 0x0000
++4   u16 BE 0x0001
++6   4 bytes from the identity buffer 0x2F1C7EE
++10  1 byte  (identity byte 5)
++11  0x00
++12  u8  record count          (3 or 4; must be <= 4)
++13  u8  flag                  (0 or 1)
++14  count x { u16 BE 0x0202, u16 BE length, payload }
+then the RAW container
+```
+
+Each record payload is a chunk of the session text buffer `+0x198` (length
+`+0x32C`), chunked at `0x280` bytes. The receive dispatcher reads exactly these
+fields:
+
+- `0x4c1c70` reads the type word at payload `+0`,
+- for type `0x0001` it reads count at `+12` and flag at `+13` (`0x4c20e2`;
+  type `0x0011` uses `+18` because of the 6-byte extension),
+- `0x43d520` then parses `count` records of `u16 type` + `u16 length` +
+  payload (types `0x0101`/`0x0202`) and returns the end pointer,
+- if the flag is set, that end pointer is handed to the `RAW` dispatcher
+  `0x43d810` — i.e. the container always follows the records.
+
+### 5.3 `RAW` container
+
+Built by `0x435400`:
 
 ```
 +0  'R' 'A' 'W'
-+3  u16 big-endian total length of all frames   (patched last)
++3  u16 big-endian total length of all frames   (patched last, never validated on rx)
 +5  u8  frame count
-+6  count x { u16 big-endian frame length, then that many bytes }
++6  count x { u16 big-endian frame length, frame }
 ```
 
-Frames are **text**, and the first character of each frame is its type. The
-builder extracts them from a string buffer with `0x6acf16`, requires the first
-byte to be `'R'` (`0x43586f`), writes `strlen(frame)` as the big-endian length
-and copies the bytes. The receive-side dispatcher (`0x43d810`) reads the same
-layout: magic at `+0`, count at `+5`, `u16` big-endian lengths, frames starting
-with their type byte. The two unchecked bytes `+3..+4` are exactly the total
-length field the dispatcher never validates.
+Frames are **text** and the first byte of a frame is its type. The builder
+extracts frames from a string buffer with `0x6acf16`, requires a leading `'R'`
+(`0x43586f`), writes `strlen(frame)` as the big-endian length and copies it.
+`0x43d810` reads the same layout: magic at `+0`, count at `+5`, big-endian
+lengths, type byte first. The two bytes at `+3..+4` are the total-length field
+that the dispatcher never checks.
 
-### 5.2 Datagram carrying records + container
+### 5.4 Message types in the inbound dispatcher
 
-`0x436840` assembles one message: it concatenates text, then calls
-`0x4359f0`, `0x434d60` and `0x435400` and hands the finished buffer to
-`0x5198ad` (send/queue on the session object at `+0x330`).
+`0x4c1c70` switches on the big-endian word at payload `+0`:
 
-The send buffer is allocated at `0x280` bytes and filled as:
+| type | handling |
+|---|---|
+| `0x0001`, `0x0011` | record list + `RAW` container (5.2) |
+| `0x4350` ("PC") | command path, replies via `0x4d36d0` |
+| `0x01xx` / `0x02xx` / `0x03xx` | separate handlers keyed on the low byte |
+| `"RR"` (0x5252) | decoded first by `0x4b46e0`, then re-dispatched |
 
-```
-+0   u16 big-endian total packet length       (patched after assembly)
-+2   u16 big-endian 0x0001
-+4   u8  0x00
-+5   u8  0x00
-+6   u16 big-endian 0x0001
-+8   4 bytes copied from the client identity buffer 0x2F1C7EE
-+12  1 byte
-+13  0x00
-+14  1 byte  (selector from a small table: 3, 4, ...)
-+15  0x00 or 0x01
-+16  records
-then the RAW container from 5.1
-```
+The `RR` case is the interesting one: `0x4b46e0` parses an `RR...` text record
+(format at `0x728138`: `RR%04X%02X%02X%02X%s%02X%02X%s%02X%02X%04X`) into a
+struct with fields at `+0`, `+8`, `+0x10`, and validates the 7-byte identity.
+`0x4c1c70` recognises `RR` before the type switch, which is why the first two
+bytes of an `RR` datagram are `0x5252` and not one of the numeric types.
 
-Record: `u16 big-endian 0x0202`, `u16 big-endian length`, payload; payloads are
-chunked at `0x280` bytes (`0x4356dd`). The payload of the last record is what
-`0x434d60` produces from the session text buffer `+0x198` of length `+0x32c`.
-
-Unreconciled: the receive path (`0x4c20ee`) reads a `u8 count` at `+0x0c` for
-message type `0x11` and at `+0x12` otherwise, then parses records with types
-`0x0101`/`0x0202`. That does not line up byte-for-byte with the builder above,
-so either there are two message families sharing this file or one of the two
-layouts has an extra wrapper that has not been identified. This document does
-not claim they are the same framing.
-
-### 5.3 Frame types seen by the dispatcher
+### 5.5 Frame types inside `RAW`
 
 | Type | Observed handling |
 |---|---|
@@ -277,13 +302,14 @@ position`, `Only Data with position`, `Voice&Data with position`.
 second dispatch. The bytes are high-entropy and are copied, not XORed, so they
 look like a masking/erase pattern rather than a key. Unresolved.
 
-### 5.4 Where this leaves the relay handshake
+### 5.6 Where this leaves the relay handshake
 
-`0x436840` is the text/control message path (room and user messages); its three
-callers are `0x471bd7`, `0x4d9667` and `0x4dae02`, all of which are "send a
-message" call sites, not the relay registration. The relay TCP session
-(`0x4942b0`, `# Relay server %s:%d Tcp/ip Connect request`) is a separate
-object and its first frame is still not identified.
+`0x436840` is the message builder for the record/`RAW` family; its callers
+(`0x471bd7`, `0x4d9667`, `0x4dae02`) are "send a room/user message" sites.
+The relay TCP session (`0x4942b0`, `# Relay server %s:%d Tcp/ip Connect
+request`) is a different object. The one concrete lead for its first frame is
+the `RR` text record and its parser/builder (`0x4b46e0` / `0x4b4881`), which
+has not yet been tied to the relay connect path.
 
 ## 6. Open items
 
