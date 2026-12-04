@@ -254,7 +254,8 @@ reflector: 20 datagrams, 90 frames played, no dropouts.
 
 `StringsX.app` — built by `make` (or `make run` to launch):
 
-- AppKit `NSStatusItem`; no dock icon (`LSUIElement`).
+- AppKit `NSStatusItem`; no dock icon (`LSUIElement`). The bundle icon is
+  built from `stringsx.jpg` into `AppIcon.icns` by `make`.
 - Menu shows status, the last source callsign from the DCH, and datagram/frame
   counts, refreshed each time the menu opens.
 - **Connect / Disconnect**, **Mute**, **Callsign…**, **Reflector…**, **Quit**.
@@ -343,6 +344,10 @@ the wanted DG-ID; nothing else is transmitted.
   reference implementation calls `SQ`. Writing "SQ" after the DG-ID silently
   cleared it; that is fixed (the encoder now only writes DG-ID).
 - `ysf_get_room()` reports the last announced value; the menu shows it.
+
+Defaults: connecting uses the reflector's **default room** unless a room was
+picked for that reflector before; the choice is remembered per `host:port` in
+`UserDefaults` and re-announced on the next connect.
 
 Verification is external and manual: after selecting a room, the reflector's
 dashboard (`/api/whois.json`, or the site's "Room control") should list the

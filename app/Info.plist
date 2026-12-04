@@ -7,6 +7,7 @@
     <key>CFBundleIdentifier</key><string>local.stringsx.menubar</string>
     <key>CFBundleExecutable</key><string>StringsX</string>
     <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundleShortVersionString</key><string>0.1</string>
     <key>LSUIElement</key><true/>
     <key>NSHighResolutionCapable</key><true/>

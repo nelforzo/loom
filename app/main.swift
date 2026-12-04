@@ -93,6 +93,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         core = ysf_create(call)
         ysf_set_delay(core, 3)
         notedKey = nil
+        // Default room unless this reflector has a previously chosen one.
+        if let saved = defaults.object(forKey: "room.\(h):\(p)") as? Int {
+            ysf_set_room(core, Int32(saved))
+        }
         rooms = []
         roomsFor = nil
         if ysf_start(core, h, Int32(p)) != 0 {
@@ -127,6 +131,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func selectRoom(_ sender: NSMenuItem) {
         guard let dgid = sender.representedObject as? Int, let core else { return }
+        defaults.set(dgid, forKey: "room.\(host):\(port)")
         ysf_set_room(core, Int32(dgid))
         statusItem.menu?.update()
     }

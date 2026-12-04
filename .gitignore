@@ -8,3 +8,4 @@ artifacts/
 StringsX.app/
 *.o
 ysf_rx
+build/

@@ -9,6 +9,8 @@ CORE_SRC := app/engine.cpp app/ysfcore.cpp tools/ysf_dn.cpp \
             third_party/ysf/YSFConvolution.cpp third_party/ysf/Golay24128.cpp \
             third_party/ysf/CRCenc.cpp third_party/ysf/YSFFICH.cpp
 CORE_OBJ := $(CORE_SRC:.cpp=.o)
+ICONSET  := build/AppIcon.iconset
+ICON     := build/AppIcon.icns
 
 .PHONY: all run clean vendor cli
 
@@ -24,9 +26,19 @@ $(MBE):
 %.o: %.cpp
 	clang++ $(CXXFLAGS) -c $< -o $@
 
-$(BIN): $(CORE_OBJ) $(MBE) app/main.swift app/Directory.swift app/bridge.h app/Info.plist
-	@mkdir -p $(APP)/Contents/MacOS
+$(ICON): stringsx.jpg
+	@rm -rf $(ICONSET)
+	@mkdir -p $(ICONSET)
+	@for s in 16 32 128 256 512; do \
+	    sips -s format png -z $$s $$s $< --out $(ICONSET)/icon_$${s}x$${s}.png >/dev/null; \
+	    sips -s format png -z $$((s * 2)) $$((s * 2)) $< --out $(ICONSET)/icon_$${s}x$${s}@2x.png >/dev/null; \
+	done
+	@iconutil -c icns $(ICONSET) -o $@
+
+$(BIN): $(CORE_OBJ) $(MBE) app/main.swift app/Directory.swift app/bridge.h app/Info.plist $(ICON)
+	@mkdir -p $(APP)/Contents/MacOS $(APP)/Contents/Resources
 	cp app/Info.plist $(APP)/Contents/Info.plist
+	cp $(ICON) $(APP)/Contents/Resources/AppIcon.icns
 	swiftc -O -import-objc-header app/bridge.h \
 	    app/main.swift app/Directory.swift $(CORE_OBJ) $(MBE) \
 	    -framework AppKit -framework AudioToolbox -lc++ -o $(BIN)
