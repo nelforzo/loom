@@ -388,7 +388,8 @@ bool sendYsflp(int fd, const std::string& callsign) {
     return ::send(fd, out, sizeof out, 0) == ssize_t(sizeof out);
 }
 
-int connectCmd(const char* host, int port, const char* record, int want, int seconds) {
+int connectCmd(const char* host, int port, const char* record, int want, int seconds,
+               const char* logPath) {
     const char* env = std::getenv("YSF_CALLSIGN");
     if (!env || !*env) {
         std::fprintf(stderr, "YSF_CALLSIGN is not set; refusing to connect without a station identity\n");
@@ -402,6 +403,7 @@ int connectCmd(const char* host, int port, const char* record, int want, int sec
         return 1;
     }
     FILE* out = record && *record ? std::fopen(record, "wb") : nullptr;
+    FILE* log = logPath && *logPath ? std::fopen(logPath, "a") : nullptr;
     if (record && *record && !out) {
         std::fprintf(stderr, "cannot open %s\n", record);
         return 1;
@@ -423,6 +425,12 @@ int connectCmd(const char* host, int port, const char* record, int want, int sec
         int n = ::select(fd + 1, &rfds, nullptr, nullptr, &tv);
         if (n > 0) {
             ssize_t r = ::recv(fd, buf, sizeof buf, 0);
+            if (log) {
+                std::fprintf(log, "%ld %zd ", long(time(nullptr)), r);
+                for (ssize_t i = 0; i < r; ++i) std::fprintf(log, "%02X", buf[i]);
+                std::fprintf(log, "\n");
+                std::fflush(log);
+            }
             if (r == 155 && std::memcmp(buf, "YSFD", 4) == 0) {
                 if (out) std::fwrite(buf, 1, 155, out);
                 ++got;
@@ -449,6 +457,7 @@ int connectCmd(const char* host, int port, const char* record, int want, int sec
         if (out) std::fflush(out);
     }
     if (out) std::fclose(out);
+    if (log) std::fclose(log);
     ::close(fd);
     std::printf("%s: recorded %d voice datagrams (%d other)\n",
                 g_stop ? "interrupted" : "stopped", got, other);
@@ -496,7 +505,7 @@ int main(int argc, char** argv) {
   ysf_rx rx   in.ysfd out.wav [--delay N] [--shuffle] [--payload ysf|synthetic]
   ysf_rx selftest in.wav [--delay N] [--payload ysf|synthetic]
   ysf_rx loopback in.ysfd [--port N, default 42000]
-  ysf_rx connect --host H [--port N, default 42000] [--record out.ysfd] [--count K] [--seconds N]
+  ysf_rx connect --host H [--port N, default 42000] [--record out.ysfd] [--count K] [--seconds N] [--log packets.log]
                  (callsign from YSF_CALLSIGN; refuses without one)
 )");
         return 2;
@@ -527,6 +536,7 @@ int main(int argc, char** argv) {
         const char* host = nullptr;
         const char* record = nullptr;
         int port = 42000, count = 0, seconds = 0;
+        const char* logPath = nullptr;
         for (int i = 2; i + 1 < argc; ++i) {
             std::string a = argv[i];
             if (a == "--host") host = argv[++i];
@@ -534,12 +544,13 @@ int main(int argc, char** argv) {
             else if (a == "--record") record = argv[++i];
             else if (a == "--count") count = std::atoi(argv[++i]);
             else if (a == "--seconds") seconds = std::atoi(argv[++i]);
+            else if (a == "--log") logPath = argv[++i];
         }
         if (!host) {
             std::fprintf(stderr, "connect needs --host\n");
             return 2;
         }
-        return connectCmd(host, port, record, count, seconds);
+        return connectCmd(host, port, record, count, seconds, logPath);
     }
     if (cmd == "selftest") {
         std::string tmp = std::string(argv[2]) + ".ysfd";
