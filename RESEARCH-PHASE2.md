@@ -302,14 +302,48 @@ position`, `Only Data with position`, `Voice&Data with position`.
 second dispatch. The bytes are high-entropy and are copied, not XORed, so they
 look like a masking/erase pattern rather than a key. Unresolved.
 
-### 5.6 Where this leaves the relay handshake
+### 5.6 Relay registration is the `RR` text record
 
-`0x436840` is the message builder for the record/`RAW` family; its callers
-(`0x471bd7`, `0x4d9667`, `0x4dae02`) are "send a room/user message" sites.
-The relay TCP session (`0x4942b0`, `# Relay server %s:%d Tcp/ip Connect
-request`) is a different object. The one concrete lead for its first frame is
-the `RR` text record and its parser/builder (`0x4b46e0` / `0x4b4881`), which
-has not yet been tied to the relay connect path.
+The relay session does not start with a binary frame. The registration payload
+is a **text line starting with `RR`**, built and parsed by the same pair of
+functions used for room/user records:
+
+- parser `0x4b46e0` (called on the `"RR"` branch of the dispatcher `0x4c1c70`),
+- builder `0x4b4820`, format at `0x728138`:
+
+```
+RR%04X%02X%02X%02X%s%02X%02X%s%02X%02X%04X
+```
+
+The varargs are visible in the builder: constants `0x00`, `0x00`, `0xA0`,
+`0xB7`, `0xBE`, `0x04`, the length and pointer of the session record string,
+the length and pointer of the client identity string, and a `uint16` counter.
+`0xA0/0xB7/0xBE` look like field tags, so the record is effectively a tagged
+text encoding rather than a plain `printf`.
+
+Assembly and delivery:
+
+- `0x496bd0` copies the 7-byte client identity (`0x2F1C7EE`) and the session
+  record, then calls the builder (`0x497168`, `0x4971d4`, `0x497240`,
+  `0x49732d` are the four call sites inside it).
+- `0x491ab0` is the periodic variant; `0x497930` retries registration on a
+  timer and re-arms until the state leaves "not registered".
+- both end in `0x445fc0`, which treats `[session+0x9C8]` as an interface and
+  calls `vtable+0x40` with `(text, length, 0)`.
+- for the relay channel that method is `0x4FE210`: it rejects the write when
+  the state byte `+0x8F == 'D'` (disconnected), rejects lengths `>= 0x5DC`
+  (1500), and calls `0x551F34` to queue the write on the socket.
+- the queue is the same one drained by `0x436510`, which prepends the 16-bit
+  big-endian length (5.1).
+
+The channel object at `+0x9C8` is built by the plugin factory stored at
+`0x2F2601C` (`0x502880` create, constructors `0x5016A0` / `0x502A30`, base
+vtables `0x732AA0` / `0x732AC0`, per-endpoint vtables `0x7329F4`).
+
+**Conclusion:** the first client->relay payload is the `RR...` registration
+text, carried as `[u16 BE length][text]`, and the same text parser handles the
+relay's `RR` replies. This is static inference from the send path; it has not
+been observed on the wire (and the project does not intend to send it).
 
 ## 6. Open items
 
