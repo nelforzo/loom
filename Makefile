@@ -24,11 +24,11 @@ $(MBE):
 %.o: %.cpp
 	clang++ $(CXXFLAGS) -c $< -o $@
 
-$(BIN): $(CORE_OBJ) $(MBE) app/main.swift app/bridge.h app/Info.plist
+$(BIN): $(CORE_OBJ) $(MBE) app/main.swift app/Directory.swift app/bridge.h app/Info.plist
 	@mkdir -p $(APP)/Contents/MacOS
 	cp app/Info.plist $(APP)/Contents/Info.plist
 	swiftc -O -import-objc-header app/bridge.h \
-	    app/main.swift $(CORE_OBJ) $(MBE) \
+	    app/main.swift app/Directory.swift $(CORE_OBJ) $(MBE) \
 	    -framework AppKit -framework AudioToolbox -lc++ -o $(BIN)
 
 run: all

@@ -8,6 +8,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var core: OpaquePointer?
     private var muted = false
     private var iconTimer: Timer?
+    private var directory: DirectoryWindowController?
+    private var notedKey: String?
 
     private var defaults: UserDefaults { .standard }
 
@@ -58,6 +60,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var running: Bool { core != nil && ysf_is_running(core) != 0 }
 
     private func refreshIcon() {
+        // Remember reflectors we actually hear, for the directory's "Heard" column.
+        if running, ysf_get_packets(core) > 0 {
+            let key = "\(host):\(port)"
+            if notedKey != key {
+                notedKey = key
+                HeardStore.shared.note(key)
+            }
+        }
         let name: String
         if running && text(ysf_get_status) == "listening" {
             name = "antenna.radiowaves.left.and.right"
@@ -69,28 +79,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem.button?.image = icon(name)
     }
 
-    @objc private func toggleConnection() {
-        if running {
-            ysf_stop(core)
-            statusItem.menu?.update()
-            refreshIcon()
-            return
-        }
+    private func start(host h: String, port p: Int) {
         let call = callsign
         guard !call.isEmpty else {
             prompt(title: "Callsign required", message: "Enter your amateur callsign first.",
                    current: callsign) { self.callsign = $0 }
             return
         }
+        if running { ysf_stop(core) }
         if let old = core { ysf_destroy(old) }
         core = ysf_create(call)
-        if ysf_start(core, host, Int32(port)) != 0 {
+        ysf_set_delay(core, 3)
+        notedKey = nil
+        if ysf_start(core, h, Int32(p)) != 0 {
             let alert = NSAlert()
             alert.messageText = "Cannot connect"
             alert.informativeText = "Check the host and port."
             alert.runModal()
         }
         refreshIcon()
+    }
+
+    @objc private func toggleConnection() {
+        if running {
+            ysf_stop(core)
+            notedKey = nil
+            statusItem.menu?.update()
+            refreshIcon()
+            return
+        }
+        start(host: host, port: port)
+    }
+
+    @objc private func openDirectory() {
+        if directory == nil { directory = DirectoryWindowController() }
+        directory?.show { [weak self] reflector in
+            guard let self else { return }
+            self.host = reflector.host
+            self.port = reflector.port
+            self.start(host: reflector.host, port: reflector.port)
+        }
     }
 
     @objc private func toggleMute() {
@@ -167,6 +195,8 @@ extension AppDelegate: NSMenuDelegate {
         menu.addItem(mute)
 
         menu.addItem(.separator())
+        menu.addItem(NSMenuItem(title: "Reflectors…", action: #selector(openDirectory),
+                                keyEquivalent: "r"))
         let callItem = NSMenuItem(title: "Callsign: \(callsign.isEmpty ? "—" : callsign)",
                                   action: #selector(editCallsign), keyEquivalent: "")
         menu.addItem(callItem)

@@ -281,10 +281,25 @@ C API over it for the app; `tools/ysf_rx.cpp` uses the same pieces for
 `rx` and drives the same core for `play`. `make cli` builds the CLI
 (`./ysf_rx`), `make` the app.
 
-## 11. Next concrete actions
+## 11. Reflector directory in the app
 
-1. Reflector directory in the app (DVRef list has host/port/dashboard per
-   designator), with a "recently heard" hint.
-2. Consolidate the CLI onto `ysfcore`.
-3. Optional: room/DG-ID linking for Worldlink/Europelink-style networks.
+**Reflectors…** (⌘R in the menu) opens a searchable list:
+
+- Source is the public Pi-Star mirror of the DVRef YSF host file
+  (`https://www.pistar.uk/downloads/YSF_Hosts.txt`), fetched over HTTPS,
+  cached in `~/Library/Application Support/StringsX/ysf-hosts.txt` and
+  refreshed when older than a week. A handful of known Japanese reflectors is
+  built in so the app is usable offline.
+- Table columns: reflector name (designator), `host:port`, and **Heard**.
+- Double-click or **Connect** sets the reflector and connects immediately.
+- **Heard** is local knowledge, not the network's: when the app actually
+  receives voice from a reflector it records `host:port` and a timestamp in
+  `heard.json` (same directory), and the list sorts recently-heard first.
+  Nothing is uploaded and no dashboard is scraped.
+
+## 12. Next concrete actions
+
+1. Optional: room/DG-ID linking for Worldlink/Europelink-style networks.
+2. Show the current room/DG-ID in the menu once linking exists.
+3. Package the app (icon, version) if it is ever to be more than local.
 
