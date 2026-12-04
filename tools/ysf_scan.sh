@@ -43,9 +43,10 @@ fi
 BIN="$WORK/ysf_rx"
 mkdir -p "$WORK"
 clang++ -std=c++17 -O2 "$ROOT/tools/ysf_rx.cpp" "$ROOT/tools/ysf_dn.cpp" \
+    "$ROOT/app/engine.cpp" "$ROOT/app/ysfcore.cpp" \
     "$ROOT/third_party/ysf/YSFConvolution.cpp" "$ROOT/third_party/ysf/Golay24128.cpp" \
     "$ROOT/third_party/ysf/CRCenc.cpp" "$ROOT/third_party/ysf/YSFFICH.cpp" \
-    -I "$VENDOR/include" -I "$VENDOR/build/include" -I "$ROOT/tools" -I "$ROOT/third_party/ysf" \
+    -I "$VENDOR/include" -I "$VENDOR/build/include" -I "$ROOT/tools" -I "$ROOT/third_party/ysf" -I "$ROOT/app" \
     "$VENDOR/build/libmbevocoder.a" -framework AudioToolbox -o "$BIN"
 
 STAMP=$(date +%Y%m%d-%H%M%S)

@@ -1,3 +1,4 @@
+.DS_Store
 artifacts/
 *.zip
 *.msi
@@ -6,3 +7,4 @@ artifacts/
 *.bin
 StringsX.app/
 *.o
+ysf_rx

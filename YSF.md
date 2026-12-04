@@ -272,11 +272,14 @@ Verified: the app launches and stays resident; its engine, driven directly
 through the C API against the loopback reflector, reports
 `status=listening source=JF1KQI packets=17 frames=85`.
 
-### Known debt
+### One engine, two front ends
 
-`app/ysfcore.cpp` duplicates the ring buffer, audio callback and jitter logic
-from `tools/ysf_rx.cpp` (the CLI came first). They should be consolidated onto
-the core once the app settles.
+The receive machinery lives in `app/engine.{h,cpp}`: AMBE+2 `Decoder`
+(parameter state, 5 frames per payload), sequence `Jitter`, audio `Ring`,
+CoreAudio `AudioOut`, and the socket helpers. `app/ysfcore.cpp` is a thin
+C API over it for the app; `tools/ysf_rx.cpp` uses the same pieces for
+`rx` and drives the same core for `play`. `make cli` builds the CLI
+(`./ysf_rx`), `make` the app.
 
 ## 11. Next concrete actions
 

@@ -14,6 +14,7 @@ void     ysf_destroy(YsfCore*);
 int      ysf_start(YsfCore*, const char* host, int port);
 void     ysf_stop(YsfCore*);
 void     ysf_set_muted(YsfCore*, int muted);
+void     ysf_set_delay(YsfCore*, int datagrams);
 
 int      ysf_is_running(YsfCore*);
 int      ysf_get_packets(YsfCore*);

@@ -5,12 +5,12 @@ VENDOR   := artifacts/vendor/mbevocoder
 MBE      := $(VENDOR)/build/libmbevocoder.a
 CXXFLAGS := -std=c++17 -O2 -I $(VENDOR)/include -I $(VENDOR)/build/include \
             -I third_party/ysf -I tools -I app
-CORE_SRC := app/ysfcore.cpp tools/ysf_dn.cpp \
+CORE_SRC := app/engine.cpp app/ysfcore.cpp tools/ysf_dn.cpp \
             third_party/ysf/YSFConvolution.cpp third_party/ysf/Golay24128.cpp \
             third_party/ysf/CRCenc.cpp third_party/ysf/YSFFICH.cpp
 CORE_OBJ := $(CORE_SRC:.cpp=.o)
 
-.PHONY: all run clean vendor
+.PHONY: all run clean vendor cli
 
 all: $(BIN)
 
@@ -34,6 +34,11 @@ $(BIN): $(CORE_OBJ) $(MBE) app/main.swift app/bridge.h app/Info.plist
 run: all
 	open $(APP)
 
+# CLI harness, same engine as the app
+CLI_SRC := tools/ysf_rx.cpp $(CORE_SRC)
+cli: $(MBE)
+	clang++ $(CXXFLAGS) $(CLI_SRC) $(MBE) -framework AudioToolbox -o ysf_rx
+
 clean:
-	rm -f $(CORE_OBJ) $(BIN)
+	rm -f $(CORE_OBJ) $(BIN) ysf_rx
 	rm -rf $(APP)
