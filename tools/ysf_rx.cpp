@@ -427,6 +427,13 @@ int connectCmd(const char* host, int port, const char* record, int want, int sec
                 if (out) std::fwrite(buf, 1, 155, out);
                 ++got;
             } else if (r > 0) {
+                if (other < 4) {
+                    std::printf("  other packet: %zd bytes:", r);
+                    for (ssize_t i = 0; i < r && i < 16; ++i) std::printf(" %02X", buf[i]);
+                    std::printf("  '%s'\n", std::string(reinterpret_cast<char*>(buf),
+                                                           std::min<ssize_t>(r, 16)).c_str());
+                    std::fflush(stdout);
+                }
                 ++other;
             }
         }
