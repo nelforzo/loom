@@ -425,6 +425,7 @@ int connectCmd(const char* host, int port, const char* record, int want, int sec
         int n = ::select(fd + 1, &rfds, nullptr, nullptr, &tv);
         if (n > 0) {
             ssize_t r = ::recv(fd, buf, sizeof buf, 0);
+            if (r <= 0) continue;
             if (log) {
                 std::fprintf(log, "%ld %zd ", long(time(nullptr)), r);
                 for (ssize_t i = 0; i < r; ++i) std::fprintf(log, "%02X", buf[i]);
@@ -434,7 +435,7 @@ int connectCmd(const char* host, int port, const char* record, int want, int sec
             if (r == 155 && std::memcmp(buf, "YSFD", 4) == 0) {
                 if (out) std::fwrite(buf, 1, 155, out);
                 ++got;
-            } else if (r > 0) {
+            } else {
                 if (other < 4) {
                     std::printf("  other packet: %zd bytes:", r);
                     for (ssize_t i = 0; i < r && i < 16; ++i) std::printf(" %02X", buf[i]);
