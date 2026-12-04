@@ -424,6 +424,53 @@ previously marked unverified.
 
 ---
 
+## 7. Where this stops, and why no account is needed
+
+The static work is finished at the point where the next question requires a
+live node. Nothing that remains can be answered from the binaries:
+
+- how `BE` maps to a connection at runtime,
+- which endpoint a session picks for a given room,
+- whether a relay accepts a client whose `RR` identity is not a registered node.
+
+Answering those needs a registered node transmitting on the network. That is
+exactly what this project has deliberately avoided, and **an account would not
+even buy it**:
+
+- WIRES-X registration produces a Node ID / Room ID bound to node-capable
+  hardware (PDN radio or HRI-200 serial number). The FT-70D cannot supply one,
+  so a bare account does not unlock relay operation.
+- Registration requires real personal data (callsign, name, address,
+  radio serial) to be submitted to Yaesu.
+- The website has been suspended since the security incident; registration is
+  handled by email, which means the data goes through a manual, less
+  controlled channel than a normal sign-up.
+- The EULA claims remote inspection/modification rights over the node PC, and
+  states that communications are not encrypted.
+- Using another station's serial number or someone else's node identity is out
+  of scope for this project and would not be acceptable.
+
+Given all of that, the cost/benefit is clear: registering would expose personal
+data and add little or nothing to a personal research project that already has
+the protocol documented.
+
+### 7.1 Recommended next step
+
+Stop the WIRES-X protocol track here — it is documented and reproducible.
+
+The next useful work is the path already identified in phase 1: a **receive-only
+macOS client for the open YSF network**. It needs no account, no personal data
+and no vendor service, and it reuses the parts this project would have needed
+anyway:
+
+- transport, framing and jitter-buffer design,
+- the CoreAudio output pipeline,
+- an AMBE+2 decoder path (`mbelib-neo` / `mbevocoder`) for personal,
+  non-distributed use, subject to the patent and licence caveats already noted.
+
+The `snapshot` command stays useful on its own as passive monitoring of the
+public discovery layer, with no account and no writes.
+
 ## 7. Reproducing
 
 ```sh
