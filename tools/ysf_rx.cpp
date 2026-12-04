@@ -384,7 +384,7 @@ bool sendYsflp(int fd, const std::string& callsign) {
     return ::send(fd, out, sizeof out, 0) == ssize_t(sizeof out);
 }
 
-int connectCmd(const char* host, int port, const char* record, int want) {
+int connectCmd(const char* host, int port, const char* record, int want, int seconds) {
     const char* env = std::getenv("YSF_CALLSIGN");
     if (!env || !*env) {
         std::fprintf(stderr, "YSF_CALLSIGN is not set; refusing to connect without a station identity\n");
@@ -405,10 +405,12 @@ int connectCmd(const char* host, int port, const char* record, int want) {
 
     std::printf("connected %s:%d as %s (receive only)\n", host, port, callsign.c_str());
     sendYsflp(fd, callsign);
-    time_t lastPing = time(nullptr);
+    const time_t started = time(nullptr);
+    time_t lastPing = started;
     int got = 0, other = 0;
     uint8_t buf[2048];
-    while (want <= 0 || got < want) {
+    while ((want <= 0 || got < want) &&
+           (seconds <= 0 || time(nullptr) - started < seconds)) {
         fd_set rfds;
         FD_ZERO(&rfds);
         FD_SET(fd, &rfds);
@@ -475,7 +477,7 @@ int main(int argc, char** argv) {
   ysf_rx rx   in.ysfd out.wav [--delay N] [--shuffle] [--payload ysf|synthetic]
   ysf_rx selftest in.wav [--delay N] [--payload ysf|synthetic]
   ysf_rx loopback in.ysfd [--port N, default 42000]
-  ysf_rx connect --host H [--port N, default 42000] [--record out.ysfd] [--count K]
+  ysf_rx connect --host H [--port N, default 42000] [--record out.ysfd] [--count K] [--seconds N]
                  (callsign from YSF_CALLSIGN; refuses without one)
 )");
         return 2;
@@ -505,19 +507,20 @@ int main(int argc, char** argv) {
     if (cmd == "connect") {
         const char* host = nullptr;
         const char* record = nullptr;
-        int port = 42000, count = 0;
+        int port = 42000, count = 0, seconds = 0;
         for (int i = 2; i + 1 < argc; ++i) {
             std::string a = argv[i];
             if (a == "--host") host = argv[++i];
             else if (a == "--port") port = std::atoi(argv[++i]);
             else if (a == "--record") record = argv[++i];
             else if (a == "--count") count = std::atoi(argv[++i]);
+            else if (a == "--seconds") seconds = std::atoi(argv[++i]);
         }
         if (!host) {
             std::fprintf(stderr, "connect needs --host\n");
             return 2;
         }
-        return connectCmd(host, port, record, count);
+        return connectCmd(host, port, record, count, seconds);
     }
     if (cmd == "selftest") {
         std::string tmp = std::string(argv[2]) + ".ysfd";
