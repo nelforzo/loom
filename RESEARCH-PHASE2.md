@@ -381,7 +381,7 @@ The port constants live in a table at `.data 0x7C3910`, 11 entries of
 +0x04 u32 kind        'U' (0x55) = UDP, 'S' (0x53) = stream/server
 +0x08 u32 reserved
 +0x0C char name[20]
-+0x20 u32 flags       (0, or 0x00010000 for the room/voice paths)
++0x20 u32 flags       (0, or 0x00010000; nonzero on entries 3, 4, 5, 9)
 +0x24 u32 reserved
 +0x28 u32 reserved
 ```
