@@ -34,6 +34,14 @@ const uint32_t kInterleave9_20[180] = {
     32, 72, 112, 152, 192, 232, 272, 312, 352, 34, 74, 114, 154, 194, 234, 274, 314, 354,
     36, 76, 116, 156, 196, 236, 276, 316, 356, 38, 78, 118, 158, 198, 238, 278, 318, 358};
 
+// 100 entries: 5 columns of 20, value = 2*i + 40*j
+uint32_t kInterleave5_20[100];
+struct Init520 {
+    Init520() {
+        for (int i = 0; i < 100; ++i) kInterleave5_20[i] = 2 * (i / 5) + 40 * (i % 5);
+    }
+} g_init520;
+
 const uint32_t kInterleave26_4[104] = {
     0, 4, 8, 12, 16, 20, 24, 28, 32, 36, 40, 44, 48, 52, 56, 60, 64, 68, 72, 76, 80, 84, 88, 92, 96, 100,
     1, 5, 9, 13, 17, 21, 25, 29, 33, 37, 41, 45, 49, 53, 57, 61, 65, 69, 73, 77, 81, 85, 89, 93, 97, 101,
@@ -78,6 +86,27 @@ bool decodeDch(const uint8_t* data, char out[21]) {
     return true;
 }
 
+// V/D mode 2: five 5-byte pieces -> 10-byte callsign.
+bool decodeDchVd2(const uint8_t* data, char out[21]) {
+    uint8_t dch[25];
+    for (int i = 0; i < 5; ++i) std::memcpy(dch + i * 5, data + i * 18, 5);
+
+    CYSFConvolution conv;
+    conv.start();
+    for (int i = 0; i < 100; ++i) {
+        uint32_t n = kInterleave5_20[i];
+        conv.decode(READ_BIT(dch, n) ? 1 : 0, READ_BIT(dch, n + 1) ? 1 : 0);
+    }
+    uint8_t output[13];
+    conv.chainback(output, 96);
+    if (!CCRC::checkCCITT162(output, 12)) return false;
+    for (int i = 0; i < 10; ++i) output[i] ^= kWhitening[i];
+    std::memcpy(out, output, 10);
+    out[10] = '\0';
+    std::memset(out + 11, 0, 9);
+    return true;
+}
+
 void encodeDch(const char in[21], uint8_t* data) {
     uint8_t output[25];
     std::memcpy(output, in, 20);
@@ -114,10 +143,11 @@ bool decode(const uint8_t payload[kPayload], Payload& out) {
     out.fn = fich.getFN();
     out.ft = fich.getFT();
     out.voip = fich.getVoIP();
-    if (out.dt != 0) return false;  // only V/D mode 1 (AMBE+2) here
+    if (out.dt != 0 && out.dt != 2) return false;  // V/D mode 1 or 2
 
     const uint8_t* data = payload + kDataOffset;
-    if (!decodeDch(data, out.dch)) out.dch[0] = '\0';
+    bool dchOk = (out.dt == 2) ? decodeDchVd2(data, out.dch) : decodeDch(data, out.dch);
+    if (!dchOk) out.dch[0] = '\0';
 
     for (int j = 0; j < kBlocks; ++j) {
         uint8_t vch[13];

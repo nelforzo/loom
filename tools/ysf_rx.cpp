@@ -118,7 +118,7 @@ void packDatagram(uint8_t* d, uint8_t seq, const std::string& src, const std::st
     setCall(reinterpret_cast<char*>(d + 4), src);
     setCall(reinterpret_cast<char*>(d + 14), src);
     setCall(reinterpret_cast<char*>(d + 24), dst);
-    d[34] = seq;
+    d[34] = uint8_t((seq & 0x7f) << 1);
     if (payload) {
         std::memcpy(d + kHeader, payload, kPayload);
     } else {
@@ -132,6 +132,7 @@ struct Receiver {
     std::vector<int16_t> pcm;
     mbe_parms cur{}, prev{}, prevEnh{};
     size_t decoded = 0, silences = 0, fichOk = 0;
+    std::string srcDch, dstDch;
     uint8_t highest = 0, next = 0, startSeq = 0;
     bool started = false;
 
@@ -165,6 +166,15 @@ struct Receiver {
             return;
         }
         ++fichOk;
+        // In DN the callsign sits in the frame-0 (destination) and frame-1
+        // (source) DCH only; other frames carry voice in that area.
+        if (p.fn <= 1) {
+            std::string t(p.dch, strnlen(p.dch, 10));
+            while (!t.empty() && t.back() == ' ') t.pop_back();
+            bool alpha = false;
+            for (char c : t) alpha = alpha || (c > ' ');
+            if (alpha) (p.fn == 0 ? dstDch : srcDch) = t;
+        }
         for (size_t b = 0; b < kBlocks; ++b) {
             char d[ysfdn::kAmbeBits];
             for (int i = 0; i < ysfdn::kAmbeBits; ++i) d[i] = char(p.ambe[b][i]);
@@ -307,13 +317,14 @@ bool rx(const char* in, const char* out, int delay, bool shuffle, bool drop, boo
             ++bad;
             continue;
         }
-        char seq = char(g[34]);
-        r.push(uint8_t(seq), g.data() + kHeader, delay);
+        r.push(uint8_t(g[34] >> 1), g.data() + kHeader, delay);
     }
     r.flush();
     if (bad) std::fprintf(stderr, "skipped %zu non-YSFD datagrams\n", bad);
     std::printf("decoded %zu frames (%zu datagrams with good FICH), %zu silence frames, %.2f s\n",
                 r.decoded, r.fichOk, r.silences, double(r.pcm.size()) / 8000.0);
+    if (!r.srcDch.empty()) std::printf("source: %s\n", r.srcDch.c_str());
+    if (!r.dstDch.empty()) std::printf("destination: %s\n", r.dstDch.c_str());
     return writeWav(out, r.pcm, 8000);
 }
 
