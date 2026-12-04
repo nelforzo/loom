@@ -1,0 +1,200 @@
+# WIRES-X client internals — phase 2 research (private)
+
+**Status:** private, local-only notes. Not published. The public snapshot in
+[`RESEARCH.md`](RESEARCH.md) is closed and will not be updated.
+
+**Date:** 2026-12-04
+**Artifact set:** WIRES-X PC Software 2.010 (`wx2010en.zip`,
+SHA-256 `b07acf93…de78c`), plus the live update/config blobs it fetches.
+
+All work below is static analysis plus read-only fetches of the same plain
+HTTP documents the official client itself requests at startup. No account, no
+node, no radio, no credential use, no writes to any Yaesu service.
+
+---
+
+## 1. The configuration blobs are obfuscated, not encrypted
+
+`WIRES_X.EXE` fetches, over plain HTTP, from three hard-coded addresses:
+
+- `http://153.150.47.116/sv/UpdateInfoX_New.bin`
+- `http://153.246.44.8/sv/UpdateInfoX_New.bin`
+- `http://180.42.3.130/sv/UpdateInfoX_New.bin`
+
+All three serve the same 1385-byte file (identical SHA-256
+`59c08804…2b05e`, `Last-Modified` 2026-09-21). `CSC.bin` is fetched the same
+way (134 702 bytes, SHA-256 `6872339e…d6ccf`).
+
+Both formats were recovered from the binary:
+
+### 1.1 `UpdateInfoX_New.bin` — text with `^`/`~` records
+
+```
+^3A20373A1A172504062444524366415A4250074F555B4768
+~POUAIDUSKLJK
+```
+
+- `^<hex>` records decode as `plaintext = hexdecode(payload) XOR KEY1`, with
+  **KEY1 restarting for every record**. The result is a plain `key=value` line.
+  - decoder `0x00444750`, encoder `0x00444EE0`
+  - `KEY1` (80 bytes) lives at `.rdata` `0x71AD50`:
+    `sldeIrWrcVtorSrtpd1aaoiPaWscenndxtartetFSPrflPiuere0teSirepnCcdoLAtelLtoCSoeytAw`
+  - the "hex" converter is hand-rolled: `0`–`9` map as usual, any byte above
+    `'9'` maps to `(c & 7) + 9`, which accepts `A`–`F` (and silently accepts
+    anything else above `'9'`, a bug rather than a feature).
+- A second decoder at `0x004447D0` uses a 24-byte key at `0x71ADA4`
+  (`r@gu<H|7Y>P*A!G2#.8oE-:z`). Its callers feed it `^` records too.
+- `~<chars>` records: **no consumer was found** in `WIRES_X.EXE`. There is no
+  comparison against `0x7E` anywhere in the update parser, and 17 lines of
+  `~` data in a 1.4 KB file would be a lot of dead weight to keep by accident,
+  so it is probably consumed by a server-side or planned tool. Undecoded.
+
+The IV-less XOR with a key that ships in the executable means these blobs are
+obfuscation only. Anyone can decode them; there is no signature check visible
+in the fetch path.
+
+### 1.2 `CSC.bin` — nibble encoding
+
+`CSC.bin` is not server topology; it is the **location database** used for
+profile/registration fields. Each character carries four data bits and four
+"integrity" bits:
+
+```
+cipher_high_nibble == KEY1[i % 80] >> 4      # verified over all 134 702 chars
+plain_nibble       == (c ^ KEY1[i % 80]) & 0x0F
+```
+
+Two nibbles per byte, high nibble first. Decoding yields 67 351 bytes made of
+length-prefixed (`uint32` LE) Shift_JIS sections:
+
+| # | bytes | content |
+|---|---:|---|
+| 0 | 1 883 | country names (`Albania`, …) |
+| 1 | 24 409 | `Country,-,0,-` region placeholders |
+| 2 | 41 047 | `Japan,<prefecture>,<city>,<市区町村>` in Shift_JIS |
+
+Round-trip re-encoding reproduces the original byte-for-byte, so the format is
+fully understood.
+
+`tools/wiresx_codec.py` implements both formats (`update`, `csc`, `relay`
+subcommands).
+
+---
+
+## 2. Live configuration recovered (2026-12-04)
+
+Decoded `UpdateInfoX_New.bin`:
+
+```
+ILS_Manager=180.42.3.142
+ILSMgr_IP1=180.42.3.142
+ILSMgr_IP2=192.168.0.28
+ILS_Server0=153.246.44.8
+ILS_Server1=153.246.44.24
+ILS_Server2=153.246.53.188
+ILS_Server3=
+ILS_Server4=
+ILS_Server5=
+RELAY_V4_1=http://153.246.44.8:10080
+RELAY_V6_1=http://[2400:4050:2c83:9400:59e9:13c2:414a:b49f]:10080
+RELAY_V4_2=http://153.246.53.188:10080
+RELAY_V6_2=http://[2400:4053:3e45:2300:e803:c2b6:a701:3cb6]:10080
+RELAY_V4_3=
+RELAY_V6_3=
+```
+
+Notes:
+
+- `ILS_Manager` is on the same /24 as an update host (`180.42.3.130`), while
+  the active ILS servers are on `153.246.44.0/24` and `153.246.53.0/24`.
+- `ILSMgr_IP2=192.168.0.28` is an RFC 1918 address shipped in a production
+  file. It looks like a hand-maintained config with a stale test entry; the
+  client presumably tries it and fails.
+- Empty entries (`ILS_Server3…5`, `RELAY_*_3`) confirm the file is a slot table.
+- Missing from the blob: the UDP command/voice topology. Those ports still come
+  from the binary (`46100/46110/46112/46114/46120/46122/46130/46132/46160/
+  49710`) plus the local web port `46190`.
+
+---
+
+## 3. Relay discovery is an unauthenticated plaintext HTTP API
+
+`GET http://<relay>:10080/relay/get` returns:
+
+```
+HTTP/1.1 200 OK
+Server: RELAY/1.00
+Content-type: text/html
+
+20261204111509
+153.246.53.186 / 2400:4053:3e45:2300:8278:4d52:cb51:dccd / 8300 / 20261204111446 / 291
+153.246.44.26 / 2400:4050:2c82:b400:60d0:b593:7e54:abb7 / 8310 / 20261204111502 / 291
+...
+```
+
+- line 1: server time `YYYYMMDDHHMMSS`
+- then one line per relay: `IPv4 / IPv6 / port / last-seen timestamp / <int>`
+- ports observed: **8300, 8310, 8320** (new, not in the earlier port table)
+- 23 entries live on 2026-12-04, spread over `153.246.44.7/10/23/26` and
+  `153.246.53.177/180/183/186`, each with a matching global IPv6 address
+- the trailing integer varies (279–294); most likely a load/quality or
+  capacity value used for relay selection
+- no authentication, no TLS, no client identity in the request
+
+`/relay/post` is the counterpart and is almost certainly where a node
+registers its own address/port; it was not exercised.
+
+This is the "modern 2.x" path: the client learns a relay pool over HTTP and the
+node never needs an inbound port of its own.
+
+---
+
+## 4. What this changes in the phase-1 picture
+
+- The `UpdateInfoX_New.bin` decoding that phase 1 called the highest-value next
+  step is done: live ILS, relay and manager endpoints are known, and the
+  obfuscation is fully reversible.
+- Relay traffic does not use the documented `461xx` UDP ports; the discovery
+  layer is HTTP on `10080` and the relays themselves listen on `8300/8310/8320`.
+  The `461xx` table remains valid for the legacy/room path but is not the whole
+  story.
+- `CSC.bin` is not server topology — it is a place-name database, which means
+  the earlier assumption that it revealed "server/user-space" data was wrong.
+- The identity model is unchanged and still the blocker: nothing here supplies
+  a listener-only identity or an API.
+
+---
+
+## 5. Open items
+
+1. `~` records in `UpdateInfoX_New.bin`: 17 of them, 507 characters total, 61
+   distinct symbols, line lengths not multiples of four, no parser found. Not
+   base64, not a simple XOR/Vigenère against either key, not the nibble scheme.
+2. `/relay/post` request format and what a relay does with an unknown or
+   unregistered node.
+3. Whether relay selection uses the trailing integer, and how staleness
+   (`last-seen`) is handled.
+4. Role of `ILS_Manager` / `ILSMgr_IP1` versus the `ILS_ServerN` list — the
+   binary has an `ILS_Server0` reset path and an "ALL-ILS" string, so there is
+   a failover list on top of the config file.
+5. Whether the `46190` local web/remote-monitor interface can be used as a
+   receive-only audio tap once a node exists (still needs a node).
+
+---
+
+## 6. Reproducing
+
+```sh
+python3 tools/wiresx_codec.py update artifacts/UpdateInfoX_153.150.47.116.bin
+python3 tools/wiresx_codec.py csc artifacts/CSC.bin artifacts/CSC.dec.bin
+python3 tools/wiresx_codec.py relay http://153.246.44.8:10080/relay/get
+```
+
+`artifacts/` is git-ignored; nothing in this note requires committing vendor
+files.
+
+---
+
+*Research notes, not legal advice. The WIRES-X EULA prohibits reverse
+engineering; this work is private, non-commercial, and was done without
+connecting as a node or using any account.*
