@@ -411,7 +411,7 @@ int connectCmd(const char* host, int port, const char* record, int want, int sec
     std::printf("connected %s:%d as %s (receive only)\n", host, port, callsign.c_str());
     sendYsflp(fd, callsign);
     const time_t started = time(nullptr);
-    time_t lastPing = started;
+    time_t lastPing = started, lastReport = started;
     int got = 0, other = 0;
     uint8_t buf[2048];
     while (!g_stop && (want <= 0 || got < want) &&
@@ -433,6 +433,11 @@ int connectCmd(const char* host, int port, const char* record, int want, int sec
         if (time(nullptr) - lastPing >= 5) {
             sendYsflp(fd, callsign);
             lastPing = time(nullptr);
+        }
+        if (time(nullptr) - lastReport >= 10) {
+            std::printf("  ... %d datagrams so far, still listening\n", got);
+            std::fflush(stdout);
+            lastReport = time(nullptr);
         }
         if (out) std::fflush(out);
     }
