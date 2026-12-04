@@ -33,6 +33,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 #include <ctime>
+#include <csignal>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -352,6 +353,9 @@ double envelopeCorrelation(const char* aPath, const char* bPath) {
 // Live capture (receive only). The callsign is read from the environment; it
 // is never taken from a file, a flag, or the repository.
 // ---------------------------------------------------------------------------
+volatile std::sig_atomic_t g_stop = 0;
+extern "C" void onSigInt(int) { g_stop = 1; }
+
 int openUdp(const char* host, int port, bool bindAny) {
     struct addrinfo hints{}, *res = nullptr;
     hints.ai_family = AF_UNSPEC;
@@ -403,13 +407,14 @@ int connectCmd(const char* host, int port, const char* record, int want, int sec
         return 1;
     }
 
+    std::signal(SIGINT, onSigInt);
     std::printf("connected %s:%d as %s (receive only)\n", host, port, callsign.c_str());
     sendYsflp(fd, callsign);
     const time_t started = time(nullptr);
     time_t lastPing = started;
     int got = 0, other = 0;
     uint8_t buf[2048];
-    while ((want <= 0 || got < want) &&
+    while (!g_stop && (want <= 0 || got < want) &&
            (seconds <= 0 || time(nullptr) - started < seconds)) {
         fd_set rfds;
         FD_ZERO(&rfds);
@@ -433,7 +438,8 @@ int connectCmd(const char* host, int port, const char* record, int want, int sec
     }
     if (out) std::fclose(out);
     ::close(fd);
-    std::printf("recorded %d voice datagrams (%d other)\n", got, other);
+    std::printf("%s: recorded %d voice datagrams (%d other)\n",
+                g_stop ? "interrupted" : "stopped", got, other);
     return got > 0 ? 0 : 1;
 }
 
@@ -447,6 +453,7 @@ int loopbackCmd(const char* in, int port) {
         std::fclose(f);
         return 1;
     }
+    std::signal(SIGINT, onSigInt);
     std::printf("loopback reflector on 127.0.0.1:%d\n", port);
     uint8_t buf[2048];
     struct sockaddr_storage peer{};
@@ -457,7 +464,7 @@ int loopbackCmd(const char* in, int port) {
     }
     uint8_t d[kDatagram];
     int sent = 0;
-    while (std::fread(d, 1, kDatagram, f) == kDatagram) {
+    while (!g_stop && std::fread(d, 1, kDatagram, f) == kDatagram) {
         ::sendto(fd, d, kDatagram, 0, reinterpret_cast<sockaddr*>(&peer), peerLen);
         ++sent;
         ::usleep(100000);  // 10 datagrams per second, as a YSF stream
