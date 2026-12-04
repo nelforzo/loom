@@ -445,6 +445,18 @@ int connectCmd(const char* host, int port, const char* record, int want, int sec
             }
             if (r == 155 && std::memcmp(buf, "YSFD", 4) == 0) {
                 if (out) std::fwrite(buf, 1, 155, out);
+                if (got == 0) {
+                    ysfdn::Payload p;
+                    if (ysfdn::decode(buf + 35, p)) {
+                        std::string who(p.dch, strnlen(p.dch, 10));
+                        while (!who.empty() && who.back() == ' ') who.pop_back();
+                        std::printf("  voice started (fi=%d fn=%d), DCH '%s'\n", p.fi, p.fn,
+                                    who.c_str());
+                    } else {
+                        std::printf("  voice started (payload did not decode)\n");
+                    }
+                    std::fflush(stdout);
+                }
                 ++got;
             } else {
                 if (other < 4) {
