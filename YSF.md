@@ -1,0 +1,121 @@
+# YSF receive-only client — notes (private)
+
+**Status:** private, local-only. Follows the decision in
+[`RESEARCH-PHASE2.md`](RESEARCH-PHASE2.md) §7: the WIRES-X protocol track is
+closed, no account is being registered, and the next useful work is a
+receive-only client for the open YSF network.
+
+**Date:** 2026-12-04
+
+---
+
+## 1. What was validated (offline, no radio, no network, no account)
+
+The first thing to prove was that the voice path works on this machine before
+writing any client code. Done with `tools/ysf_selftest.sh`:
+
+| Path | Codec | Frames | Envelope correlation |
+|---|---|---:|---:|
+| YSF DN | AMBE+2 2450 (`MBE_LAYOUT_DMR`) | 294 | **0.9574** at 60 ms |
+| YSF VW | IMBE 7200 (`MBE_LAYOUT_YSF_VW`) | 294 | **0.9692** at 60 ms |
+
+Method: synthesise speech with macOS `say` (no real voice is recorded),
+resample to 8 kHz mono 16-bit, encode to frames, decode back, then correlate
+the per-20 ms frame energy envelopes of input and output.
+
+Envelope correlation is the right metric here. These are **parametric**
+vocoders: the waveform's phase is regenerated, so sample-level correlation
+stays low (≈0.3–0.4) and SNR is negative even when the decode is correct. What
+must match is timing and energy, and it does, to ~96 % at a constant 60 ms
+codec delay.
+
+To listen:
+
+```sh
+tools/ysf_selftest.sh --play
+```
+
+## 2. Toolchain
+
+- **mbevocoder** (`srcejon/mbevocoder`), C++17 static library with a C API,
+  GPL-3.0-or-later. AMBE+2 (DMR/P25P2/YSF DN/NXDN/dPMR) and IMBE (P25P1/YSF VW)
+  encode and decode, verified upstream against DVSI's AMBE-3000R and published
+  test vectors. Builds cleanly with CMake on arm64 macOS; no dependencies.
+- Cloned into `artifacts/vendor/mbevocoder` (git-ignored). The self-test
+  clones and builds it on demand.
+- `tools/mbe-cli` (from the same project) is the offline harness: WAV ⇄ frame
+  files, with explicit `--rate` and `--layout`.
+
+**Licence note:** GPL-3.0 means any *distributed* app linking this library must
+be GPL-3.0 as well. For this personal, non-distributed project that is fine; it
+does rule out a closed-source release later. The AMBE+2 patent caveat from
+phase 1 still applies to distribution, not to private use.
+
+## 3. YSF network layer (from a local reference implementation)
+
+Reference read locally: `~/Developer/DroidStar` (`ysf.cpp`, GPL-3.0), which
+implements the same client protocol against YSF reflectors and FCS.
+
+- **Outbound connect/keepalive**: a 14-byte UDP datagram
+  `"YSFP"` + callsign left-justified and space-padded to 10 characters.
+  FCS uses `"PING"` + callsign(10) + reflector name + 7 NULs instead.
+- **Inbound**: 155-byte datagrams beginning `"YSFD"`:
+  - `+4` 10-byte source callsign
+  - `+14` 10-byte field (a second callsign slot; DroidStar ignores it)
+  - `+24` 10-byte destination ("ALL       " for a group call)
+  - `+35` 120-byte payload (voice/data)
+- 6-byte `"ONLINE"` datagrams are connection-status messages.
+
+So the receive-only client's whole network surface is: send a small callsign
+datagram every N seconds, parse 155-byte voice datagrams, buffer them, decode,
+play. No HTTP, no accounts, no credentials.
+
+## 4. The callsign question
+
+`YSFP` necessarily contains a callsign string. It is not validated by any
+registry — the reflector just uses it to label and route traffic — but it is
+the only identity element in the protocol.
+
+Options considered:
+
+1. The operator's own callsign. In amateur radio a callsign is public by
+   design, but it still ties this experiment to a person and to a station.
+2. A placeholder such as `N0CALL`. Widely used for monitoring, but some
+   reflectors reject or blacklist it, and it can look like an unattributed
+   transmitter.
+3. No callsign at all — not possible; the connect datagram carries it.
+
+**Decision (provisional):** the client takes the callsign from local
+configuration, refuses to start a connection without one, and never hardcodes a
+value. No borrowed or invented identities. Which value to use is left to the
+operator and is deliberately not decided by this document.
+
+## 5. Planned architecture (macOS, receive-only)
+
+1. **Transport** — `Network.framework` UDP socket, `YSFP` keepalive timer,
+   `YSFD` parse, sequence-aware **jitter buffer** keyed on the frame counter in
+   the YSF header.
+2. **Codec** — `mbevocoder` AMBE+2 for DN, IMBE for VW; 20 ms frames,
+   8 kHz mono, decoded to 16-bit PCM.
+3. **Audio** — CoreAudio (`AVAudioEngine` with a source node, or an
+   `AudioQueue` output) fed from the jitter buffer on a 20 ms cadence;
+   resample to the device rate; underrun → silence, not stutter.
+4. **UI** — menu-bar app: status, source callsign / destination from the
+   `YSFD` header, mute, level, and a log pane. No transmit path at all.
+5. **Directory** — YSF reflector lists are community-published; pick a source
+   later, cache it, allow manual host/port entry.
+
+Keep transport, jitter buffer and audio separate from the codec, so the
+WIRES-X findings can be reused if a node identity ever becomes available.
+
+## 6. Next concrete actions
+
+1. Wrap the validated pipeline in a headless receiver: UDP in → jitter buffer →
+   decoder → write WAV; run it against a test stream.
+2. Only then add CoreAudio output, then the menu-bar UI.
+3. Choose the reflector-list source and the callsign policy with the operator.
+
+---
+
+*No Yaesu or reflector service was contacted for this step. The only network
+activity was cloning a public GitHub repository.*
