@@ -179,15 +179,54 @@ protocol compatibility — for that the same command has to point at a real
 reflector, which is an operator decision (which reflector, and therefore where
 the callsign appears).
 
-## 8. Next concrete actions
+## 8. DN payload layer (ported)
 
-1. **Port the real YSF DN payload layer** (FICH, Viterbi, Golay(24,12),
-   CRC-CCITT16, `INTERLEAVE_TABLE_26_4`, whitening, V/D mode 1/2) from the local
-   GPL-3.0 reference (`~/Developer/DroidStar`, `ysf.cpp` / `YSFFICH.cpp` /
-   `YSFConvolution.cpp`), with provenance in the file header.
-2. **Validate it against a capture**, not against our own packer. The capture
-   can come from `connect` against a real reflector (operator's callsign, from
-   the environment) or from a file someone else recorded. `--record` already
-   writes exactly the format the receiver reads.
+`third_party/ysf/` now vendors, verbatim, the YSF helpers from the local
+DroidStar checkout (GPL-2.0-or-later headers, compatible with the GPL-3.0
+mbevocoder dependency): `YSFConvolution` (K=5 rate-1/2 Viterbi),
+`Golay24128`, `CRCenc` (CCITT-16) and `YSFFICH`. Keeping them unmodified makes
+provenance and later updates obvious and avoids retyping the large tables.
+
+`tools/ysf_dn.{h,cpp}` is the local glue for the 120-byte V/D mode 1 payload:
+
+```
+[0..4]   sync  D4 71 C9 63 4D
+[5..29]  FICH  (Viterbi + Golay(24,12) + CRC)
+[30..]   voice area: 5 sections x 144 bits
+           bits 0..39   40-bit prefix (reference comment: "DCH(0)")
+           bits 40..143 104-bit VCH: de-interleave (26/4 table), XOR the
+                        13-byte whitening, then 12+12+3+22 bits -> 49 AMBE bits
+```
+
+The 49-bit extraction follows the reference shifts exactly
+(`(a >> (11-i))`, `(c >> (24-i))`, tail `(c >> (21-i))`) rather than a guess.
+
+Round-trip (`tools/ysf_dn_selftest.sh`, no network):
+
+```
+fich fi=2 dt=0 fn=3 ft=6, ambe bit errors=0
+```
+
+So FICH encode/decode, the interleave, whitening and the AMBE bit mapping are
+self-consistent, and the tables are exercised.
+
+**Open issue: the DCH (callsign) region.** The reference decoder reads the DCH
+as 9 bytes at the start of each 18-byte section, while the VCH occupies bits
+40..143 of the same section — bytes 5..8 overlap. That cannot be reconciled by
+reading alone, so the encoder deliberately leaves the DCH zeroed instead of
+writing over voice data, and DCH extraction is marked unverified. A real
+capture will settle it: either the 40-bit prefix is the DCH and the 9-byte read
+is something else, or the payload offset differs by a few bytes from what the
+reference assumes.
+
+Not wired into `ysf_rx` yet; the harness still uses the synthetic payload.
+
+## 9. Next concrete actions
+
+1. **Capture real traffic** (`connect --record capture.ysfd`) and run the
+   decoder over it. That settles the DCH overlap, confirms the payload offset,
+   and is the only honest test of protocol compatibility.
+2. Wire `ysf_dn` into `ysf_rx` so `rx` decodes real captures (replacing the
+   synthetic payload as the default).
 3. Then CoreAudio output, then the menu-bar UI.
 
