@@ -142,18 +142,52 @@ FICH and a 5 x 104-bit interleaved, whitened voice channel. That layer is **not
 implemented**, so this harness does not yet parse real traffic and is not
 protocol-compatible.
 
-## 7. Next concrete actions
+## 7. Live capture path (receive only)
 
-1. **Implement the real YSF DN payload layer**: FICH decode (Golay-protected
-   frame information: FI, DT, FN, FT), the `INTERLEAVE_TABLE_26_4`
-   de-interleave, the 13-byte whitening sequence, and the V/D mode 1 and 2
-   extraction of the 72-bit AMBE frame. The local GPL-3.0 reference
-   (`~/Developer/DroidStar`, `ysf.cpp` / `YSFFICH.cpp`) has a working
-   implementation to port from, and its provenance should be recorded in the
-   file header.
-2. **Validate against reality**: either a recorded `YSFD` capture, or a live
-   receive-only session once the callsign policy is settled. Packing and
-   unpacking both written by us would cancel each other's bugs, so a real
-   capture is the only honest test of protocol compatibility.
+The same tool now has the two pieces needed to obtain ground truth, without
+writing any protocol code:
+
+- `connect --host H [--port 4200] [--record out.ysfd] [--count K]`
+  sends the 14-byte `YSFP` + callsign datagram, repeats it every 5 s, and
+  records every 155-byte `YSFD` datagram to a raw file. It is receive-only:
+  nothing else is ever sent.
+- `loopback in.ysfd [--port N]` — a fake reflector bound to 127.0.0.1 that
+  waits for one packet and then streams the file at 10 datagrams per second,
+  which is a YSF stream's real rate.
+
+**Callsign handling.** `connect` reads `YSF_CALLSIGN` from the environment and
+nothing else. No flag, no config file, no compiled-in default; if the variable
+is missing it refuses to connect and says so. So the identity exists only in
+the shell that starts the process, never in the repository, the binary or these
+notes.
+
+Validated with `tools/ysf_capture_selftest.sh` (all on loopback, no external
+network):
+
+```
+connected 127.0.0.1:42100 as N0CALL (receive only)
+recorded 32 voice datagrams (0 other)
+loopback sent 32 datagrams
+capture identical to source (32 datagrams)
+--- refusing to connect without YSF_CALLSIGN:
+refused, as intended
+```
+
+The capture is byte-identical to what the fake reflector sent, so the socket,
+keepalive, framing filter and recorder are sound. What it does not prove is
+protocol compatibility — for that the same command has to point at a real
+reflector, which is an operator decision (which reflector, and therefore where
+the callsign appears).
+
+## 8. Next concrete actions
+
+1. **Port the real YSF DN payload layer** (FICH, Viterbi, Golay(24,12),
+   CRC-CCITT16, `INTERLEAVE_TABLE_26_4`, whitening, V/D mode 1/2) from the local
+   GPL-3.0 reference (`~/Developer/DroidStar`, `ysf.cpp` / `YSFFICH.cpp` /
+   `YSFConvolution.cpp`), with provenance in the file header.
+2. **Validate it against a capture**, not against our own packer. The capture
+   can come from `connect` against a real reflector (operator's callsign, from
+   the environment) or from a file someone else recorded. `--record` already
+   writes exactly the format the receiver reads.
 3. Then CoreAudio output, then the menu-bar UI.
 

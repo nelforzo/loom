@@ -26,6 +26,11 @@
 #include <mbevocoder/mbevocoder.h>
 
 #include <algorithm>
+#include <arpa/inet.h>
+#include <netdb.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#include <ctime>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -284,6 +289,125 @@ double envelopeCorrelation(const char* aPath, const char* bPath) {
     return best;
 }
 
+
+// ---------------------------------------------------------------------------
+// Live capture (receive only). The callsign is read from the environment; it
+// is never taken from a file, a flag, or the repository.
+// ---------------------------------------------------------------------------
+int openUdp(const char* host, int port, bool bindAny) {
+    struct addrinfo hints{}, *res = nullptr;
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_socktype = SOCK_DGRAM;
+    if (bindAny) hints.ai_flags = AI_PASSIVE;
+    char portStr[8];
+    std::snprintf(portStr, sizeof portStr, "%d", port);
+    if (getaddrinfo(bindAny ? nullptr : host, portStr, &hints, &res) != 0) return -1;
+    int fd = -1;
+    for (auto* p = res; p; p = p->ai_next) {
+        fd = ::socket(p->ai_family, p->ai_socktype, p->ai_protocol);
+        if (fd < 0) continue;
+        int one = 1;
+        setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+        if ((bindAny ? ::bind(fd, p->ai_addr, p->ai_addrlen)
+                     : ::connect(fd, p->ai_addr, p->ai_addrlen)) == 0)
+            break;
+        ::close(fd);
+        fd = -1;
+    }
+    freeaddrinfo(res);
+    return fd;
+}
+
+bool sendYsflp(int fd, const std::string& callsign) {
+    uint8_t out[14];
+    std::memcpy(out, "YSFP", 4);
+    std::memset(out + 4, ' ', 10);
+    std::memcpy(out + 4, callsign.data(), std::min<size_t>(10, callsign.size()));
+    return ::send(fd, out, sizeof out, 0) == ssize_t(sizeof out);
+}
+
+int connectCmd(const char* host, int port, const char* record, int want) {
+    const char* env = std::getenv("YSF_CALLSIGN");
+    if (!env || !*env) {
+        std::fprintf(stderr, "YSF_CALLSIGN is not set; refusing to connect without a station identity\n");
+        return 2;
+    }
+    std::string callsign = env;
+    if (callsign.size() > 10) callsign.resize(10);
+    int fd = openUdp(host, port, false);
+    if (fd < 0) {
+        std::fprintf(stderr, "cannot reach %s:%d\n", host, port);
+        return 1;
+    }
+    FILE* out = record && *record ? std::fopen(record, "wb") : nullptr;
+    if (record && *record && !out) {
+        std::fprintf(stderr, "cannot open %s\n", record);
+        return 1;
+    }
+
+    std::printf("connected %s:%d as %s (receive only)\n", host, port, callsign.c_str());
+    sendYsflp(fd, callsign);
+    time_t lastPing = time(nullptr);
+    int got = 0, other = 0;
+    uint8_t buf[2048];
+    while (want <= 0 || got < want) {
+        fd_set rfds;
+        FD_ZERO(&rfds);
+        FD_SET(fd, &rfds);
+        struct timeval tv{0, 200000};
+        int n = ::select(fd + 1, &rfds, nullptr, nullptr, &tv);
+        if (n > 0) {
+            ssize_t r = ::recv(fd, buf, sizeof buf, 0);
+            if (r == 155 && std::memcmp(buf, "YSFD", 4) == 0) {
+                if (out) std::fwrite(buf, 1, 155, out);
+                ++got;
+            } else if (r > 0) {
+                ++other;
+            }
+        }
+        if (time(nullptr) - lastPing >= 5) {
+            sendYsflp(fd, callsign);
+            lastPing = time(nullptr);
+        }
+        if (out) std::fflush(out);
+    }
+    if (out) std::fclose(out);
+    ::close(fd);
+    std::printf("recorded %d voice datagrams (%d other)\n", got, other);
+    return got > 0 ? 0 : 1;
+}
+
+// Minimal fake reflector for loopback tests: waits for any packet, then sends
+// the datagrams from a .ysfd file at 10 per second.
+int loopbackCmd(const char* in, int port) {
+    FILE* f = std::fopen(in, "rb");
+    if (!f) return 1;
+    int fd = openUdp(nullptr, port, true);
+    if (fd < 0) {
+        std::fclose(f);
+        return 1;
+    }
+    std::printf("loopback reflector on 127.0.0.1:%d\n", port);
+    uint8_t buf[2048];
+    struct sockaddr_storage peer{};
+    socklen_t peerLen = sizeof peer;
+    if (::recvfrom(fd, buf, sizeof buf, 0, reinterpret_cast<sockaddr*>(&peer), &peerLen) <= 0) {
+        std::fclose(f);
+        return 1;
+    }
+    uint8_t d[kDatagram];
+    int sent = 0;
+    while (std::fread(d, 1, kDatagram, f) == kDatagram) {
+        ::sendto(fd, d, kDatagram, 0, reinterpret_cast<sockaddr*>(&peer), peerLen);
+        ++sent;
+        ::usleep(100000);  // 10 datagrams per second, as a YSF stream
+    }
+    std::fclose(f);
+    ::close(fd);
+    std::printf("loopback sent %d datagrams\n", sent);
+    return 0;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -292,6 +416,9 @@ int main(int argc, char** argv) {
   ysf_rx gen  in.wav out.ysfd [--src CALL] [--dst CALL]
   ysf_rx rx   in.ysfd out.wav [--delay N] [--shuffle]
   ysf_rx selftest in.wav [--delay N]
+  ysf_rx loopback in.ysfd [--port N]
+  ysf_rx connect --host H [--port N] [--record out.ysfd] [--count K]
+                 (callsign from YSF_CALLSIGN; refuses without one)
 )");
         return 2;
     }
@@ -310,6 +437,29 @@ int main(int argc, char** argv) {
 
     if (cmd == "gen") return gen(argv[2], argv[3], src, dst) ? 0 : 1;
     if (cmd == "rx") return rx(argv[2], argv[3], delay, shuffle, drop) ? 0 : 1;
+    if (cmd == "loopback") {
+        int port = 4200;
+        for (int i = 3; i + 1 < argc; ++i)
+            if (std::string(argv[i]) == "--port") port = std::atoi(argv[++i]);
+        return loopbackCmd(argv[2], port);
+    }
+    if (cmd == "connect") {
+        const char* host = nullptr;
+        const char* record = nullptr;
+        int port = 4200, count = 0;
+        for (int i = 2; i + 1 < argc; ++i) {
+            std::string a = argv[i];
+            if (a == "--host") host = argv[++i];
+            else if (a == "--port") port = std::atoi(argv[++i]);
+            else if (a == "--record") record = argv[++i];
+            else if (a == "--count") count = std::atoi(argv[++i]);
+        }
+        if (!host) {
+            std::fprintf(stderr, "connect needs --host\n");
+            return 2;
+        }
+        return connectCmd(host, port, record, count);
+    }
     if (cmd == "selftest") {
         std::string tmp = std::string(argv[2]) + ".ysfd";
         if (!gen(argv[2], tmp.c_str(), src, dst)) return 1;
