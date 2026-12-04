@@ -113,7 +113,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func openDirectory() {
         if directory == nil { directory = DirectoryWindowController() }
-        directory?.show { [weak self] reflector in
+        directory?.show(preselect: "\(host):\(port)") { [weak self] reflector in
             guard let self else { return }
             self.host = reflector.host
             self.port = reflector.port
@@ -180,8 +180,10 @@ extension AppDelegate: NSMenuDelegate {
                                  action: nil, keyEquivalent: "")
             src.isEnabled = false
             menu.addItem(src)
-            let counts = NSMenuItem(title: "\(packets) datagrams · \(frames) frames",
-                                    action: nil, keyEquivalent: "")
+            let dgid = Int(ysf_get_dgid(core))
+            var line = "\(packets) datagrams · \(frames) frames"
+            if dgid >= 0 { line += " · DG-ID \(dgid)" }
+            let counts = NSMenuItem(title: line, action: nil, keyEquivalent: "")
             counts.isEnabled = false
             menu.addItem(counts)
         }

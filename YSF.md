@@ -320,8 +320,16 @@ sending **one** `YSFD` frame with the wanted DG-ID (this is a network
 transmission carrying the operator's callsign, so it is opt-in, not a default).
 
 What is implemented today: **room browsing** in the app — selecting a
-reflector lists its rooms and DG-IDs (tooltip has descriptions). Joining is
+reflector lists its rooms and DG-IDs (tooltip has descriptions), and opening
+the directory preselects the reflector you are connected to. Joining is
 deliberately not wired up.
+
+Caveat found in practice: the public host file lists some networks by **IP**
+(e.g. JapanLink at `194.233.84.116`), and that IP's vhost answers
+`["UPGRADE","UPGRADE"]` instead of a room list — the rooms are served by the
+hostname. The app therefore maps the known pa7lim networks to their dashboard
+hosts (JapanLink, Worldlink, Europelink) when fetching rooms, and ignores
+records without a DG-ID.
 
 ## 13. Next concrete actions
 

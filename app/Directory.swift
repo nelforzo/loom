@@ -107,6 +107,15 @@ final class DirectoryStore {
 
     private var roomsCache: [String: [Room]] = [:]
 
+    // The public host file often lists an IP, while pa7lim-style dashboards are
+    // served by hostname (the IP vhost answers something else entirely, e.g.
+    // ["UPGRADE","UPGRADE"]). Map the networks we know to their dashboard host.
+    private let dashboardHosts: [String: String] = [
+        "194.233.84.116": "japanlink.xreflector-jp.org",
+        "94.72.113.36": "worldlink.pa7lim.nl",
+        "161.97.73.43": "europelink.pa7lim.nl",
+    ]
+
     /// Pa7lim-style reflectors publish their rooms (DG-ID + name) at
     /// /api/rooms.json. Read-only; cached per host for the session.
     func loadRooms(host: String, completion: @escaping ([Room]) -> Void) {
@@ -114,7 +123,10 @@ final class DirectoryStore {
             completion(cached)
             return
         }
-        let tryURLs = ["https://\(host)/api/rooms.json", "http://\(host)/api/rooms.json"]
+        let target = dashboardHosts[host] ?? host
+        let tryURLs = target == host
+            ? ["https://\(host)/api/rooms.json", "http://\(host)/api/rooms.json"]
+            : ["https://\(target)/api/rooms.json"]
         func attempt(_ i: Int) {
             guard i < tryURLs.count, let url = URL(string: tryURLs[i]) else {
                 completion([])
@@ -133,6 +145,7 @@ final class DirectoryStore {
                 let rooms: [Room] = raw.compactMap { item in
                     guard let name = item["room"] as? String else { return nil }
                     let dgid = Int((item["dgid"] as? String) ?? "") ?? (item["dgid"] as? Int) ?? -1
+                    guard dgid >= 0 else { return nil }  // not a room record
                     let desc = (item["description"] as? String) ?? ""
                     return Room(name: name, description: desc, dgid: dgid)
                 }.sorted { $0.dgid < $1.dgid }
@@ -185,6 +198,7 @@ final class DirectoryWindowController: NSObject, NSTableViewDataSource, NSTableV
     private let roomsLabel = NSTextField(wrappingLabelWithString: "")
     private var shown: [Reflector] = []
     private var onConnect: ((Reflector) -> Void)?
+    private var preselect: String?
 
     override init() {
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 420),
@@ -260,8 +274,9 @@ final class DirectoryWindowController: NSObject, NSTableViewDataSource, NSTableV
         load()
     }
 
-    func show(onConnect: @escaping (Reflector) -> Void) {
+    func show(preselect key: String?, onConnect: @escaping (Reflector) -> Void) {
         self.onConnect = onConnect
+        self.preselect = key
         window.center()
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
@@ -285,8 +300,9 @@ final class DirectoryWindowController: NSObject, NSTableViewDataSource, NSTableV
                 || r.id.contains(q) || r.note.lowercased().contains(q)
         }
         table.reloadData()
-        if !shown.isEmpty {
-            table.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+        if let key = preselect, let idx = shown.firstIndex(where: { $0.key == key }) {
+            preselect = nil
+            table.selectRowIndexes(IndexSet(integer: idx), byExtendingSelection: false)
         }
     }
 
@@ -303,7 +319,8 @@ final class DirectoryWindowController: NSObject, NSTableViewDataSource, NSTableV
         DirectoryStore.shared.loadRooms(host: reflector.host) { [weak self] rooms in
             guard let self else { return }
             guard !rooms.isEmpty else {
-                self.roomsLabel.stringValue = "Rooms: this reflector publishes no room list"
+                self.roomsLabel.stringValue =
+                    "Rooms: none published at \(reflector.host)"
                 return
             }
             let list = rooms.map { r in "\(r.dgid) \(r.name)" }.joined(separator: " · ")
