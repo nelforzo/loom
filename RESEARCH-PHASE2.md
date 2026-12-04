@@ -11,6 +11,14 @@ All work below is static analysis plus read-only fetches of the same plain
 HTTP documents the official client itself requests at startup. No account, no
 node, no radio, no credential use, no writes to any Yaesu service.
 
+**Probing policy for this project.** Any request to a Yaesu address uses the
+same URL, headers and rate the official client uses: one `GET` of a document it
+fetches at startup, no port scanning, no credential attempts, no repeated
+polling, no spoofing of another user's identity. The goal is to stay
+indistinguishable from a normal client's startup traffic. Where a question can
+be answered from the binary instead, the binary is used and the network is left
+alone.
+
 ---
 
 ## 1. The configuration blobs are obfuscated, not encrypted
@@ -189,7 +197,70 @@ file is not rewritten often even though the relay pool churns every minute.
 
 ---
 
-## 5. Open items
+## 5. Wire framing (partially recovered, static only)
+
+No traffic was captured and nothing was written to any WIRES-X service. All of
+the below comes from the receive path in `WIRES_X.EXE`. Where the picture is
+ambiguous it is marked as such — this section is deliberately conservative.
+
+### 5.1 Receive path
+
+- `0x4c206a`: UDP receive post-processing. It reads a 16-bit big-endian length
+  at datagram `+2..+3` and refuses the packet if it exceeds the received size.
+- `0x4c20ee`: the record area starts at datagram `+0x0c`, or `+0x12` when the
+  short 6-byte extension is present. It reads `u8 count` (must be `<= 4`) and
+  `u8 flag` (`0` or `1`).
+- `0x43d520`: parses each record as `u16 big-endian type`, `u16 big-endian
+  payload length`, then the payload. Types seen here: `0x0101` and `0x0202`.
+  A `0x0101` payload is copied into the session object (`+0x22`),
+  NUL-terminated, and gets extra handling (`0x4122b0`) before the next stage.
+- `0x43d810`: the frame dispatcher. Its input is expected to start with the
+  ASCII magic `RAW`.
+
+### 5.2 `RAW` container
+
+```
++0  'R' 'A' 'W'
++3  u8   ?          (not read by the dispatcher)
++4  u8   ?          (not read by the dispatcher)
++5  u8   count      (must be <= 4)
++6  count x { u16 big-endian frame length, then that many bytes }
+```
+
+Each frame starts with a one-byte type and its declared length includes the
+type byte. Lengths `>= 0x190` (400) are rejected, as is a frame that runs past
+the received buffer. Because `+3..+4` are never inspected, their meaning is
+unknown; they are not the outer datagram length (that one lives at `+2..+3`).
+
+### 5.3 Frame types
+
+| Type | Observed handling |
+|---|---|
+| `E` (0x45), `R` (0x52) | identical branch; 5 fixed-size blocks selected by `frame[5] & 0xF` |
+| `H` (0x48) | dispatch to callback `[0x7CC280]+0x38` |
+| `G` (0x47) | 4-char numeric field at `frame+1`, `mode = frame[9] & 3`, length check, dispatch to `[0x7CC280]+0x3C` |
+| other | logged as `Invalid frame Type. CODE=%c` |
+
+`G` length rules: mode 2 requires `len == n + 1`, mode 3 requires
+`len == n + 5`, where `n` is parsed from `frame[1..4]`; otherwise
+`Invalid frame length. AmbeLen=%d ,cmdLen=%d`. That matches a voice frame with
+an optional 4-byte extension, and the sibling strings `Extend Voice with
+position`, `Only Data with position`, `Voice&Data with position`.
+
+`E`/`R` pick 18-, 24- or 36-byte blocks from `.data 0x7BE2F8 / 0x7BE320 /
+0x7BE348` and copy 5 of them into the frame starting at offset 7 before a
+second dispatch. The bytes are high-entropy and are copied, not XORed, so they
+look like a masking/erase pattern rather than a key. Unresolved.
+
+### 5.4 What is still missing
+
+The dispatcher is reached through a buffer whose origin is not fully pinned
+down (the return value of `0x43d520` is used as the dispatcher input, and that
+return path also points into the parsed stream). Until that is resolved, the
+registration exchange with the relay cannot be reconstructed with confidence.
+No guessing was written into this document.
+
+## 6. Open items
 
 1. `~` records in `UpdateInfoX_New.bin`: 17 of them, 507 characters total, 61
    distinct symbols, line lengths not multiples of four, no parser found. Not
@@ -203,10 +274,11 @@ file is not rewritten often even though the relay pool churns every minute.
    a failover list on top of the config file.
 5. Whether the `46190` local web/remote-monitor interface can be used as a
    receive-only audio tap once a node exists (still needs a node).
+6. Relay registration: the first bytes the client writes after the TCP connect.
 
 ---
 
-## 6. Reproducing
+## 7. Reproducing
 
 ```sh
 python3 tools/wiresx_codec.py update artifacts/UpdateInfoX_153.150.47.116.bin
