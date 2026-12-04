@@ -43,6 +43,7 @@ public:
 	bool getDev() const;
 	bool getSQL() const;
 	uint8_t getSQ() const;
+	uint8_t getDGId() const;
 
 	void setFI(uint8_t fi);
 	void setCS(uint8_t cs);
@@ -57,6 +58,7 @@ public:
 	void setDev(bool set);
 	void setSQL(bool set);
 	void setSQ(uint8_t sq);
+	void setDGId(uint8_t id);
 
 	void load(const uint8_t* fich);
 

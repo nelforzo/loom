@@ -187,6 +187,7 @@ bool gen(const char* wav, const char* out, const std::string& src, const std::st
 // --------------------------------------------------------------------------
 struct Counters {
     size_t frames = 0, silence = 0, good = 0;
+    int dgid = -1;
     std::string src, dst;
 };
 
@@ -244,6 +245,7 @@ bool rx(const char* in, const char* out, int delay, bool shuffle, bool drop, boo
         c.frames += kBlocks;
         if (ysf) {
             const auto& info = decoder.lastInfo();
+            if (c.dgid < 0) c.dgid = info.dgid;
             if (info.fn <= 1 && info.dch[0]) {
                 std::string who(info.dch, strnlen(info.dch, 10));
                 while (!who.empty() && who.back() == ' ') who.pop_back();
@@ -269,6 +271,7 @@ bool rx(const char* in, const char* out, int delay, bool shuffle, bool drop, boo
                 c.frames, c.good, c.silence, double(pcm.size()) / 8000.0);
     if (!c.src.empty()) std::printf("source: %s\n", c.src.c_str());
     if (!c.dst.empty()) std::printf("destination: %s\n", c.dst.c_str());
+    if (c.dgid >= 0) std::printf("DG-ID: %d\n", c.dgid);
     return writeWav(out, pcm, 8000);
 }
 

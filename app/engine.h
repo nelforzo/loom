@@ -25,7 +25,7 @@ public:
     Decoder& operator=(const Decoder&) = delete;
 
     struct Info {
-        uint8_t fi = 0, dt = 0, fn = 0;
+        uint8_t fi = 0, dt = 0, fn = 0, dgid = 0;
         char dch[11] = {};
     };
 

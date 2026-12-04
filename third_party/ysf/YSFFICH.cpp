@@ -302,6 +302,19 @@ void CYSFFICH::setSQ(uint8_t sq)
 	m_fich[3U] |= sq & 0x7FU;
 }
 
+// DG-ID lives in the low 7 bits of the fourth FICH byte. Taken from
+// g4klx/YSFClients (same licence) because the DroidStar copy lacks it.
+unsigned char CYSFFICH::getDGId() const
+{
+	return m_fich[3U] & 0x7FU;
+}
+
+void CYSFFICH::setDGId(unsigned char id)
+{
+	m_fich[3U] &= 0x80U;
+	m_fich[3U] |= id & 0x7FU;
+}
+
 void CYSFFICH::setBN(uint8_t bn)
 {
 	m_fich[0U] &= 0xFCU;

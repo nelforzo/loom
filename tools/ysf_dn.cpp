@@ -142,6 +142,7 @@ bool decode(const uint8_t payload[kPayload], Payload& out) {
     out.dt = fich.getDT();
     out.fn = fich.getFN();
     out.ft = fich.getFT();
+    out.dgid = fich.getDGId();
     out.voip = fich.getVoIP();
     if (out.dt != 0 && out.dt != 2) return false;  // V/D mode 1 or 2
 
@@ -176,6 +177,7 @@ void encode(const Payload& in, uint8_t payload[kPayload]) {
     fich.setFN(in.fn);
     fich.setFT(in.ft);
     fich.setVoIP(in.voip);
+    fich.setDGId(in.dgid);
     fich.setCS(2);
     fich.setCM(0);
     fich.setBN(0);

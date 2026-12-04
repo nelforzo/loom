@@ -19,6 +19,7 @@ void     ysf_set_delay(YsfCore*, int datagrams);
 int      ysf_is_running(YsfCore*);
 int      ysf_get_packets(YsfCore*);
 int      ysf_get_frames(YsfCore*);
+int      ysf_get_dgid(YsfCore*);
 /* Copy a NUL-terminated snapshot into buf; never returns NULL. */
 void     ysf_get_status(YsfCore*, char* buf, int n);
 void     ysf_get_source(YsfCore*, char* buf, int n);

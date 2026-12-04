@@ -15,6 +15,12 @@ struct Reflector {
     var label: String { "\(name) (\(id))" }
 }
 
+struct Room {
+    let name: String
+    let description: String
+    let dgid: Int
+}
+
 final class HeardStore {
     static let shared = HeardStore()
     private var map: [String: Date] = [:]
@@ -99,6 +105,46 @@ final class DirectoryStore {
         }
     }
 
+    private var roomsCache: [String: [Room]] = [:]
+
+    /// Pa7lim-style reflectors publish their rooms (DG-ID + name) at
+    /// /api/rooms.json. Read-only; cached per host for the session.
+    func loadRooms(host: String, completion: @escaping ([Room]) -> Void) {
+        if let cached = roomsCache[host] {
+            completion(cached)
+            return
+        }
+        let tryURLs = ["https://\(host)/api/rooms.json", "http://\(host)/api/rooms.json"]
+        func attempt(_ i: Int) {
+            guard i < tryURLs.count, let url = URL(string: tryURLs[i]) else {
+                completion([])
+                return
+            }
+            var request = URLRequest(url: url)
+            request.timeoutInterval = 8
+            request.setValue("StringsX-menu", forHTTPHeaderField: "User-Agent")
+            URLSession.shared.dataTask(with: request) { [weak self] data, _, _ in
+                guard let self, let data,
+                      let raw = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]]
+                else {
+                    attempt(i + 1)
+                    return
+                }
+                let rooms: [Room] = raw.compactMap { item in
+                    guard let name = item["room"] as? String else { return nil }
+                    let dgid = Int((item["dgid"] as? String) ?? "") ?? (item["dgid"] as? Int) ?? -1
+                    let desc = (item["description"] as? String) ?? ""
+                    return Room(name: name, description: desc, dgid: dgid)
+                }.sorted { $0.dgid < $1.dgid }
+                DispatchQueue.main.async {
+                    self.roomsCache[host] = rooms
+                    completion(rooms)
+                }
+            }.resume()
+        }
+        attempt(0)
+    }
+
     /// Loads the cache immediately, then refreshes over the network if it is
     /// older than a week (or missing). `changed` runs on the main thread.
     func load(changed: @escaping () -> Void, force: Bool = false) {
@@ -136,6 +182,7 @@ final class DirectoryWindowController: NSObject, NSTableViewDataSource, NSTableV
     private let window: NSWindow
     private let table = NSTableView()
     private let search = NSSearchField()
+    private let roomsLabel = NSTextField(wrappingLabelWithString: "")
     private var shown: [Reflector] = []
     private var onConnect: ((Reflector) -> Void)?
 
@@ -180,6 +227,11 @@ final class DirectoryWindowController: NSObject, NSTableViewDataSource, NSTableV
         let close = NSButton(title: "Close", target: self, action: #selector(closeWindow))
         for b in [connect, refresh, close] { b.translatesAutoresizingMaskIntoConstraints = false }
 
+        roomsLabel.font = NSFont.systemFont(ofSize: 11)
+        roomsLabel.textColor = .secondaryLabelColor
+        roomsLabel.translatesAutoresizingMaskIntoConstraints = false
+        content.addSubview(roomsLabel)
+
         let buttons = NSStackView(views: [refresh, NSView(), close, connect])
         buttons.orientation = .horizontal
         buttons.spacing = 8
@@ -194,7 +246,11 @@ final class DirectoryWindowController: NSObject, NSTableViewDataSource, NSTableV
             scroll.topAnchor.constraint(equalTo: search.bottomAnchor, constant: 8),
             scroll.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 10),
             scroll.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -10),
-            scroll.bottomAnchor.constraint(equalTo: buttons.topAnchor, constant: -8),
+            scroll.bottomAnchor.constraint(equalTo: roomsLabel.topAnchor, constant: -6),
+
+            roomsLabel.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12),
+            roomsLabel.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12),
+            roomsLabel.bottomAnchor.constraint(equalTo: buttons.topAnchor, constant: -6),
 
             buttons.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 10),
             buttons.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -10),
@@ -235,6 +291,27 @@ final class DirectoryWindowController: NSObject, NSTableViewDataSource, NSTableV
     }
 
     @objc private func closeWindow() { window.orderOut(nil) }
+
+    func tableViewSelectionDidChange(_ notification: Notification) {
+        let row = table.selectedRow
+        guard row >= 0, row < shown.count else {
+            roomsLabel.stringValue = ""
+            return
+        }
+        let reflector = shown[row]
+        roomsLabel.stringValue = "Rooms: …"
+        DirectoryStore.shared.loadRooms(host: reflector.host) { [weak self] rooms in
+            guard let self else { return }
+            guard !rooms.isEmpty else {
+                self.roomsLabel.stringValue = "Rooms: this reflector publishes no room list"
+                return
+            }
+            let list = rooms.map { r in "\(r.dgid) \(r.name)" }.joined(separator: " · ")
+            self.roomsLabel.stringValue = "Rooms (\(rooms.count)): " + list
+            self.roomsLabel.toolTip = rooms.map { "\($0.dgid)\t\($0.name)\t\($0.description)" }
+                .joined(separator: "\n")
+        }
+    }
 
     @objc private func connectSelected() {
         let row = table.selectedRow

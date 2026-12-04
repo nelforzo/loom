@@ -36,6 +36,7 @@ bool Decoder::decode(const uint8_t payload[kPayload],
     impl_->info.fi = p.fi;
     impl_->info.dt = p.dt;
     impl_->info.fn = p.fn;
+    impl_->info.dgid = p.dgid;
     std::memcpy(impl_->info.dch, p.dch, 10);
     impl_->info.dch[10] = 0;
     for (int b = 0; b < kBlocks; ++b) {

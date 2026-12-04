@@ -26,7 +26,7 @@ constexpr int kBlocks = 5;
 
 struct Payload {
     bool fichOk = false;
-    uint8_t fi = 0, dt = 0, fn = 0, ft = 0;
+    uint8_t fi = 0, dt = 0, fn = 0, ft = 0, dgid = 0;
     bool voip = false;
     char dch[21] = {};        // first 10 = one callsign, next 10 = the other
     uint8_t ambe[kBlocks][kAmbeBits] = {};

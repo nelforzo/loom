@@ -297,9 +297,38 @@ C API over it for the app; `tools/ysf_rx.cpp` uses the same pieces for
   `heard.json` (same directory), and the list sorts recently-heard first.
   Nothing is uploaded and no dashboard is scraped.
 
-## 12. Next concrete actions
+## 12. Rooms and DG-ID (research result)
 
-1. Optional: room/DG-ID linking for Worldlink/Europelink-style networks.
-2. Show the current room/DG-ID in the menu once linking exists.
-3. Package the app (icon, version) if it is ever to be more than local.
+Pa7lim-style networks (JapanLink, Worldlink, Europelink) are **multi-room**:
+the reflector holds one room per DG-ID.
+
+- `GET https://<host>/api/rooms.json` lists them publicly. JapanLink, for
+  example, has 20 rooms: `2 WELCOME`, `9 JAPAN`, `10 JAPAN-JA0` … `1 PARROT`.
+- The dashboard joins a room by calling
+  `/api/changeroom.php?room=X&ipaddress=<session ip>&port=<session port>`,
+  i.e. **room membership is server-side state keyed on the client's UDP
+  session**, not something the YSF connect packet carries. That endpoint needs
+  the reflector's own view of the session (the dashboard gets it from a
+  sessions API), so a third-party receive-only client cannot use it.
+- DG-ID itself is a field in the FICH: the low 7 bits of the fourth FICH byte
+  (`getDGId`). Both the vendored `YSFFICH` and `ysf_dn` now carry it, the CLI
+  prints `DG-ID: n`, and the app records it.
+
+The remaining mechanism to test is whether the reflector assigns a session's
+room from the DG-ID of the last frame that session sends. That would mean
+sending **one** `YSFD` frame with the wanted DG-ID (this is a network
+transmission carrying the operator's callsign, so it is opt-in, not a default).
+
+What is implemented today: **room browsing** in the app — selecting a
+reflector lists its rooms and DG-IDs (tooltip has descriptions). Joining is
+deliberately not wired up.
+
+## 13. Next concrete actions
+
+1. Prototype DG-ID room selection: `--room <DG-ID>` sends a single announce
+   frame after connecting, then listens; verify with `/api/whois.json` whether
+   the session moved rooms. Needs the operator's callsign and consent, since a
+   frame is transmitted.
+2. If (1) works, add a room picker to the app and show the active room.
+3. Otherwise leave rooms as browse-only.
 

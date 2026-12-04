@@ -28,6 +28,7 @@ struct YsfCore {
     std::atomic<int> packets{0};
     std::atomic<int> frames{0};
     std::atomic<int> delay{3};
+    std::atomic<int> dgid{-1};
 
     eng::Ring ring{8000 * 3};
     eng::AudioOut audio;
@@ -65,6 +66,7 @@ struct YsfCore {
             return;
         }
         const auto& info = decoder.lastInfo();
+        dgid = info.dgid;
         // Only frames 0 (destination) and 1 (source) carry a callsign in the
         // DCH; other frames use that area for voice and decode to noise.
         if (info.fn <= 1 && info.dch[0]) {
@@ -184,6 +186,7 @@ void ysf_set_delay(YsfCore* c, int datagrams) {
 int ysf_is_running(YsfCore* c) { return c && c->running ? 1 : 0; }
 int ysf_get_packets(YsfCore* c) { return c ? c->packets.load() : 0; }
 int ysf_get_frames(YsfCore* c) { return c ? c->frames.load() : 0; }
+int ysf_get_dgid(YsfCore* c) { return c ? c->dgid.load() : -1; }
 
 static void copyOut(const std::string& s, char* buf, int n) {
     if (!buf || n <= 0) return;
