@@ -331,12 +331,26 @@ hostname. The app therefore maps the known pa7lim networks to their dashboard
 hosts (JapanLink, Worldlink, Europelink) when fetching rooms, and ignores
 records without a DG-ID.
 
-## 13. Next concrete actions
+## 13. Room selection (experimental)
 
-1. Prototype DG-ID room selection: `--room <DG-ID>` sends a single announce
-   frame after connecting, then listens; verify with `/api/whois.json` whether
-   the session moved rooms. Needs the operator's callsign and consent, since a
-   frame is transmitted.
-2. If (1) works, add a room picker to the app and show the active room.
-3. Otherwise leave rooms as browse-only.
+The app's menu now has a **Room** submenu for the connected reflector, listing
+each room as `DG-ID  name` with a checkmark on the current one. Selecting a
+room sends **one** `YSFD` header frame (`FI=0`, `DT=2`, `FN=0`, `FT=6`) carrying
+the wanted DG-ID; nothing else is transmitted.
+
+- CLI: `ysf_rx play --host H --room 9`
+- The DG-ID lives in the low 7 bits of the fourth FICH byte — the same byte the
+  reference implementation calls `SQ`. Writing "SQ" after the DG-ID silently
+  cleared it; that is fixed (the encoder now only writes DG-ID).
+- `ysf_get_room()` reports the last announced value; the menu shows it.
+
+Verification is external and manual: after selecting a room, the reflector's
+dashboard (`/api/whois.json`, or the site's "Room control") should list the
+session under the new room. Nothing in the client assumes success.
+
+## 14. Next concrete actions
+
+1. Confirm on JapanLink whether the announce moves the session (WELCOME → JAPAN
+   etc.). If it does, keep the picker; if not, revert to browse-only.
+2. If it works: remember the last room per reflector and re-announce on connect.
 

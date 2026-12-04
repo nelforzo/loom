@@ -15,6 +15,9 @@ int      ysf_start(YsfCore*, const char* host, int port);
 void     ysf_stop(YsfCore*);
 void     ysf_set_muted(YsfCore*, int muted);
 void     ysf_set_delay(YsfCore*, int datagrams);
+/* Experimental: ask the reflector to put this session in a DG-ID room. */
+void     ysf_set_room(YsfCore*, int dgid);
+int      ysf_get_room(YsfCore*);
 
 int      ysf_is_running(YsfCore*);
 int      ysf_get_packets(YsfCore*);

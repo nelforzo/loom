@@ -185,7 +185,8 @@ void encode(const Payload& in, uint8_t payload[kPayload]) {
     fich.setDev(0);
     fich.setMR(0);
     fich.setSQL(0);
-    fich.setSQ(0);
+    // NB: in this FICH layout the "SQ" byte *is* the DG-ID (low 7 bits of
+    // m_fich[3]); setSQ() would clear it, so setDGId() is the only writer.
     fich.encode(payload);
 
     uint8_t* data = payload + kDataOffset;

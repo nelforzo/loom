@@ -456,9 +456,10 @@ int connectCmd(const char* host, int port, const char* record, int want, int sec
 // --------------------------------------------------------------------------
 // play: live decode through the shared engine
 // --------------------------------------------------------------------------
-int playCmd(const char* host, int port, const char* callsign, int delay) {
+int playCmd(const char* host, int port, const char* callsign, int delay, int room) {
     YsfCore* core = ysf_create(callsign);
     ysf_set_delay(core, delay);
+    if (room >= 0) ysf_set_room(core, room);
     int rc = ysf_start(core, host, port);
     if (rc != 0) {
         std::fprintf(stderr, rc == -2 ? "callsign required\n" : "cannot start\n");
@@ -466,7 +467,9 @@ int playCmd(const char* host, int port, const char* callsign, int delay) {
         return 1;
     }
     std::signal(SIGINT, onSigInt);
-    std::printf("listening on %s:%d as %s (receive only, playing)\n", host, port, callsign);
+    if (room >= 0) ysf_set_room(core, room);
+    std::printf("listening on %s:%d as %s%s\n", host, port, callsign,
+                room >= 0 ? (" (announcing DG-ID " + std::to_string(room) + ")").c_str() : "");
 
     char status[64] = {0}, source[64] = {0};
     bool announced = false;
@@ -511,7 +514,7 @@ int main(int argc, char** argv) {
   ysf_rx loopback in.ysfd [--port N, default 42000]
   ysf_rx connect --host H [--port N, default 42000] [--record out.ysfd] [--count K]
                  [--seconds N] [--log packets.log]
-  ysf_rx play    --host H [--port N, default 42000] [--delay N]
+  ysf_rx play    --host H [--port N, default 42000] [--delay N] [--room DGID]
                  (callsign from YSF_CALLSIGN; live decode to the audio output)
 )");
         return 2;
@@ -577,13 +580,14 @@ int main(int argc, char** argv) {
             return 2;
         }
         const char* host = nullptr;
-        int port = 42000, pd = 3;
+        int port = 42000, pd = 3, room = -1;
         bool portSet = false;
         for (int i = 2; i + 1 < argc; ++i) {
             std::string a = argv[i];
             if (a == "--host") host = argv[++i];
             else if (a == "--port") { port = std::atoi(argv[++i]); portSet = true; }
             else if (a == "--delay") pd = std::atoi(argv[++i]);
+            else if (a == "--room") room = std::atoi(argv[++i]);
         }
         if (!host) {
             std::fprintf(stderr, "play needs --host\n");
@@ -597,7 +601,7 @@ int main(int argc, char** argv) {
                 if (p > 0 && p < 65536) { port = p; h.resize(c); }
             }
         }
-        return playCmd(h.c_str(), port, env, pd);
+        return playCmd(h.c_str(), port, env, pd, room);
     }
 
     if (cmd == "selftest") {

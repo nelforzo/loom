@@ -5,6 +5,7 @@
 #include "ysfcore.h"
 
 #include "engine.h"
+#include "ysf_dn.h"
 
 #include <sys/select.h>
 #include <sys/socket.h>
@@ -29,6 +30,9 @@ struct YsfCore {
     std::atomic<int> frames{0};
     std::atomic<int> delay{3};
     std::atomic<int> dgid{-1};
+    std::atomic<int> pendingRoom{-1};
+    std::atomic<int> room{-1};
+    uint8_t txSeq = 0;
 
     eng::Ring ring{8000 * 3};
     eng::AudioOut audio;
@@ -87,6 +91,37 @@ struct YsfCore {
         frames += eng::kBlocks;
     }
 
+    // One YSFD "header" frame carrying the wanted DG-ID. Some reflectors map
+    // the session to the room of the last DG-ID they saw from it.
+    void announce(int fd, uint8_t want) {
+        ysfdn::Payload p{};
+        p.fi = 0;   // header frame: no voice
+        p.dt = 2;
+        p.fn = 0;
+        p.ft = 6;
+        p.dgid = want;
+
+        uint8_t payload[ysfdn::kPayload];
+        ysfdn::encode(p, payload);
+
+        uint8_t d[155];
+        std::memset(d, 0, sizeof d);
+        std::memcpy(d, "YSFD", 4);
+        auto setCall = [](uint8_t* dst, const std::string& call) {
+            std::memset(dst, ' ', 10);
+            std::memcpy(dst, call.data(), std::min<size_t>(10, call.size()));
+        };
+        setCall(d + 4, callsign);
+        setCall(d + 14, callsign);
+        setCall(d + 24, "ALL");
+        d[34] = uint8_t((txSeq++ & 0x7f) << 1);
+        std::memcpy(d + 35, payload, sizeof payload);
+        ::send(fd, d, sizeof d, 0);
+
+        room = want;
+        setStatus("listening", "room DG-ID " + std::to_string(want));
+    }
+
     void workerMain(std::string host, int port) {
         if (!audio.start(&ring)) {
             setStatus("error", "cannot open audio output");
@@ -104,6 +139,10 @@ struct YsfCore {
 
         auto ping = [&] { eng::sendYsflp(fd, callsign.data(), callsign.size()); };
         ping();
+        {
+            int want = pendingRoom.exchange(-1);
+            if (want >= 0) announce(fd, uint8_t(want));
+        }
 
         eng::Jitter jitter(delay);
         auto deliver = [this](const uint8_t* p) { onPayload(p); };
@@ -120,6 +159,10 @@ struct YsfCore {
                 ssize_t n = ::recv(fd, buf, sizeof buf, 0);
                 if (n == 155 && std::memcmp(buf, "YSFD", 4) == 0)
                     jitter.push(uint8_t(buf[34] >> 1), buf + 35, deliver, silenceFn);
+            }
+            {
+                int want = pendingRoom.exchange(-1);
+                if (want >= 0) announce(fd, uint8_t(want));
             }
             if (time(nullptr) - lastPing >= 5) {
                 ping();
@@ -175,6 +218,15 @@ void ysf_stop(YsfCore* c) {
 void ysf_set_muted(YsfCore* c, int muted) {
     if (c) c->muted = muted != 0;
 }
+
+void ysf_set_room(YsfCore* c, int dgid) {
+    if (!c) return;
+    if (dgid < 0) dgid = -1;
+    if (dgid > 126) dgid = 126;
+    c->pendingRoom = dgid;
+}
+
+int ysf_get_room(YsfCore* c) { return c ? c->room.load() : -1; }
 
 void ysf_set_delay(YsfCore* c, int datagrams) {
     if (!c) return;

@@ -10,6 +10,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var iconTimer: Timer?
     private var directory: DirectoryWindowController?
     private var notedKey: String?
+    private var rooms: [Room] = []
+    private var roomsFor: String?
 
     private var defaults: UserDefaults { .standard }
 
@@ -91,6 +93,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         core = ysf_create(call)
         ysf_set_delay(core, 3)
         notedKey = nil
+        rooms = []
+        roomsFor = nil
         if ysf_start(core, h, Int32(p)) != 0 {
             let alert = NSAlert()
             alert.messageText = "Cannot connect"
@@ -109,6 +113,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         start(host: host, port: port)
+    }
+
+    private func ensureRooms() {
+        if roomsFor == host { return }
+        roomsFor = host
+        rooms = []
+        DirectoryStore.shared.loadRooms(host: host) { [weak self] list in
+            guard let self, self.roomsFor == self.host else { return }
+            self.rooms = list
+        }
+    }
+
+    @objc private func selectRoom(_ sender: NSMenuItem) {
+        guard let dgid = sender.representedObject as? Int, let core else { return }
+        ysf_set_room(core, Int32(dgid))
+        statusItem.menu?.update()
     }
 
     @objc private func openDirectory() {
@@ -195,6 +215,32 @@ extension AppDelegate: NSMenuDelegate {
                               action: #selector(toggleMute), keyEquivalent: "")
         mute.isEnabled = running
         menu.addItem(mute)
+
+        if running {
+            ensureRooms()
+            let current = Int(ysf_get_room(core))
+            let roomMenu = NSMenu()
+            if rooms.isEmpty {
+                let loading = NSMenuItem(title: "No room list for this reflector",
+                                         action: nil, keyEquivalent: "")
+                loading.isEnabled = false
+                roomMenu.addItem(loading)
+            }
+            for r in rooms {
+                let item = NSMenuItem(title: "\(r.dgid)  \(r.name)",
+                                      action: #selector(selectRoom(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = r.dgid
+                item.state = r.dgid == current ? .on : .off
+                item.toolTip = r.description
+                roomMenu.addItem(item)
+            }
+            let title = rooms.first(where: { $0.dgid == current }).map { "Room: \($0.name)" }
+                ?? (current >= 0 ? "Room: DG-ID \(current)" : "Room: default")
+            let roomItem = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            roomItem.submenu = roomMenu
+            menu.addItem(roomItem)
+        }
 
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Reflectors…", action: #selector(openDirectory),
