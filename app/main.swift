@@ -12,6 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var notedKey: String?
     private var rooms: [Room] = []
     private var roomsFor: String?
+    private var roomsLoading = false
 
     private var defaults: UserDefaults { .standard }
 
@@ -104,6 +105,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             alert.messageText = "Cannot connect"
             alert.informativeText = "Check the host and port."
             alert.runModal()
+        } else {
+            ensureRooms()
         }
         refreshIcon()
     }
@@ -119,13 +122,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         start(host: host, port: port)
     }
 
+    // Start this as soon as we connect, not when the menu is first opened, so
+    // the room list is ready by the time it is looked at.
     private func ensureRooms() {
-        if roomsFor == host { return }
-        roomsFor = host
+        if roomsLoading || roomsFor == host { return }
+        roomsLoading = true
         rooms = []
-        DirectoryStore.shared.loadRooms(host: host) { [weak self] list in
-            guard let self, self.roomsFor == self.host else { return }
+        let wanted = host
+        DirectoryStore.shared.loadRooms(host: wanted) { [weak self] list in
+            guard let self else { return }
+            self.roomsLoading = false
+            guard self.host == wanted else { return }
             self.rooms = list
+            // A stale menu would keep saying "no room list"; refresh it in place.
+            self.statusItem.menu?.update()
+            // Empty usually means a transient failure: allow a retry next time.
+            self.roomsFor = list.isEmpty ? nil : wanted
         }
     }
 
@@ -140,6 +152,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if directory == nil { directory = DirectoryWindowController() }
         directory?.show(preselect: "\(host):\(port)") { [weak self] reflector in
             guard let self else { return }
+            // Pressing Connect for the reflector we are already on would open a
+            // second session on the server while the first one times out.
+            if self.running && self.host == reflector.host && self.port == reflector.port {
+                return
+            }
             self.host = reflector.host
             self.port = reflector.port
             self.start(host: reflector.host, port: reflector.port)
@@ -226,10 +243,10 @@ extension AppDelegate: NSMenuDelegate {
             let current = Int(ysf_get_room(core))
             let roomMenu = NSMenu()
             if rooms.isEmpty {
-                let loading = NSMenuItem(title: "No room list for this reflector",
-                                         action: nil, keyEquivalent: "")
-                loading.isEnabled = false
-                roomMenu.addItem(loading)
+                let msg = roomsLoading ? "Loading rooms…" : "No room list for this reflector"
+                let placeholder = NSMenuItem(title: msg, action: nil, keyEquivalent: "")
+                placeholder.isEnabled = false
+                roomMenu.addItem(placeholder)
             }
             for r in rooms {
                 let item = NSMenuItem(title: "\(r.dgid)  \(r.name)",

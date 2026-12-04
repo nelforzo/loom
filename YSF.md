@@ -261,6 +261,11 @@ reflector: 20 datagrams, 90 frames played, no dropouts.
 - **Connect / Disconnect**, **Mute**, **Callsign…**, **Reflector…**, **Quit**.
 - Callsign, host and port live in `UserDefaults` (local preferences, never in
   the repository); the callsign is still never hardcoded.
+- The room list for the connected reflector is fetched as soon as the session
+  starts (not lazily), retries if it comes back empty, and refreshes an open
+  menu when it arrives.
+- Pressing Connect in the directory for the reflector we are already on is a
+  no-op, so the server does not see a second session while the first times out.
 - Engine: `app/ysfcore.cpp` exposes a small C API (`app/ysfcore.h`) over the
   same socket → jitter buffer → AMBE+2 → CoreAudio path, on a worker thread.
 
