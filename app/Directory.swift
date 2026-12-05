@@ -72,6 +72,7 @@ final class LastHeardStore {
     private var map: [String: [HeardEntry]] = [:]
     private let url: URL
     private let limit = 250
+    private let globalLimit = 1000
 
     private init() {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory,
@@ -97,7 +98,27 @@ final class LastHeardStore {
                                date: Date().timeIntervalSince1970))
         if list.count > limit { list.removeFirst(list.count - limit) }
         map[key] = list
+        trimGlobal()
         save()
+    }
+
+    /// The tab shows every reflector, so bound the total as well as each list.
+    private func trimGlobal() {
+        var total = map.values.reduce(0) { $0 + $1.count }
+        while total > globalLimit {
+            var oldestKey: String?
+            var oldestDate = Double.greatestFiniteMagnitude
+            for (key, list) in map {
+                if let first = list.first, first.date < oldestDate {
+                    oldestDate = first.date
+                    oldestKey = key
+                }
+            }
+            guard let key = oldestKey, var list = map[key], !list.isEmpty else { break }
+            list.removeFirst()
+            map[key] = list
+            total -= 1
+        }
     }
 
     /// Every reflector's entries, newest first (the log is global).

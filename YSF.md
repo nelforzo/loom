@@ -278,7 +278,7 @@ reflector: 20 datagrams, 90 frames played, no dropouts.
   is steady when idle; both connected variants use the same canvas width.
 - **Data & Log** opens a three-tab window: Messages and Pictures (read-only
   dashboard feeds, `DATA-ROOMS.md`) and Last Heard (a global, persistent local
-  log of callsigns/rooms/times from every reflector).
+  log of transmissions/callsigns/rooms/times from every reflector).
 - Callsign, host and port live in `UserDefaults` (local preferences, never in
   the repository); the callsign is still never hardcoded.
 - The room list for the connected reflector is fetched as soon as the session
@@ -328,9 +328,10 @@ unchanged.
 - **Heard** is local knowledge, not the network's: when the app actually
   receives voice from a reflector it records `host:port` and a timestamp in
   `heard.json` (same directory), and the list sorts recently-heard first.
-  Individual callsigns from every reflector are kept in `lastheard.json` and
-  shown in the Data & Log window's **Last Heard (all)** tab, with reflector and
-  time. Nothing is uploaded and no dashboard is scraped.
+  Individual transmissions from every reflector are kept in `lastheard.json`
+  and shown in the Data & Log window's **Last Heard (all)** tab, with callsign,
+  reflector and time. A new over is detected by a callsign change or a >2 s gap
+  in payloads. Nothing is uploaded and no dashboard is scraped.
 
 ## 12. Rooms and DG-ID (research result)
 
@@ -394,6 +395,4 @@ session under the new room. Nothing in the client assumes success.
    server/room picker; no codec work is needed for that path.
 2. `DT=1` data decoding/sending (`DATA-ROOMS.md`); sending is gated on a real
    capture of a text frame.
-3. Optional: log Last Heard per over/session rather than only on a callsign
-   change.
 

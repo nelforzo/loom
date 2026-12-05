@@ -45,12 +45,12 @@ the YSF one, and this file for the condensed summary.
 - Calm activity cue: the status icon pulses by reverse-video inversion while
   datagrams arrive, and the menu shows a fixed-width receiving/idle line;
   datagram/frame totals are in the icon tooltip.
-- **Data & Log**: read-only view of a reflector's data rooms — the
+- **Data & Log**: read-only view of a YSF/Pa7lim reflector's data rooms — the
   text-message tail and the picture gallery published by the dashboard. It
   polls `/api/messages.json` and scrapes `/pictures.php`; nothing is sent and
   no session is needed. A third **Last Heard (all)** tab is a local, persistent
-  log of every callsign heard on any reflector, with the reflector and time
-  (`lastheard.json`). See `DATA-ROOMS.md`.
+  log of each transmission heard on any reflector (callsign, reflector, time;
+  `lastheard.json`). See `DATA-ROOMS.md`.
 - **Volume** 1×–32× with a soft-knee limiter (the decoder is calibrated to the
   AMBE-3000R and is quiet on desktop speakers), **Mute**, status, source
   callsign and DG-ID.

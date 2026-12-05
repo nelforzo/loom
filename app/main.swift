@@ -11,7 +11,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var directory: DirectoryWindowController?
     private var dataWindow: DataWindowController?
     private var notedKey: String?
-    private var lastLogged = ""
+    private var lastLoggedSource = ""
+    private var lastLoggedOver = 0
     private var lastPackets = 0
     private var lastPacketAt = Date.distantPast
     private var pulse = false
@@ -182,10 +183,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 notedKey = key
                 HeardStore.shared.note(key)
             }
-            // Log each new source callsign once, in the Last Heard tab.
+            // Log a new transmission, not just a new callsign: the engine
+            // advances overCount on a callsign change or a >2 s gap.
             let src = session?.source ?? ""
-            if !src.isEmpty && src != lastLogged {
-                lastLogged = src
+            let over = session?.overCount ?? 0
+            if !src.isEmpty && (over > lastLoggedOver || src != lastLoggedSource) {
+                lastLoggedSource = src
+                lastLoggedOver = over
                 var dgid = -1
                 if case .dgid(let value)? = session?.currentRoomID { dgid = value }
                 LastHeardStore.shared.append(key: key, call: src, dgid: dgid)
@@ -218,7 +222,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         session?.stop()
         session = nil
         notedKey = nil
-        lastLogged = ""
+        lastLoggedSource = ""
+        lastLoggedOver = 0
         lastPackets = 0
         lastPacketAt = .distantPast
         pulse = false

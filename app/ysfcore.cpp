@@ -15,6 +15,7 @@
 
 #include <atomic>
 #include <cctype>
+#include <chrono>
 #include <cstring>
 #include <mutex>
 #include <string>
@@ -28,6 +29,7 @@ struct YsfCore {
     std::atomic<bool> muted{false};
     std::atomic<int> packets{0};
     std::atomic<int> frames{0};
+    std::atomic<int> overs{0};
     std::atomic<int> delay{3};
     std::atomic<int> dgid{-1};
     std::atomic<int> pendingRoom{-1};
@@ -43,6 +45,14 @@ struct YsfCore {
     std::string status = "idle";
     std::string source;
     std::string message;
+
+    // Worker-thread only: detect a new transmission (an "over"). Reflectors
+    // send no explicit start frame, so a callsign change or a >2 s gap in
+    // payloads marks one. The count only advances when the source is known.
+    std::chrono::steady_clock::time_point lastPayload;
+    bool havePayload = false;
+    bool pendingOver = true;
+    std::string overSource;
 
     void setStatus(const std::string& s, const std::string& msg = {}) {
         std::lock_guard<std::mutex> lk(m);
@@ -72,9 +82,18 @@ struct YsfCore {
         }
         const auto& info = decoder.lastInfo();
         dgid = info.dgid;
+
+        const auto now = std::chrono::steady_clock::now();
+        if (!havePayload || now - lastPayload > std::chrono::seconds(2))
+            pendingOver = true;
+        havePayload = true;
+        lastPayload = now;
+
         // Only frames 0 (destination) and 1 (source) carry a callsign in the
-        // DCH; other frames use that area for voice and decode to noise.
-        if (info.fn <= 1 && info.dch[0]) {
+        // DCH; other frames use that area for voice and decode to noise. In
+        // mode 2 frame 1 is the source; never take the destination slot for it.
+        const bool sourceFrame = (info.dt == 2) ? (info.fn == 1) : (info.fn <= 1);
+        if (sourceFrame && info.dch[0]) {
             std::string who(info.dch, strnlen(info.dch, 10));
             while (!who.empty() && who.back() == ' ') who.pop_back();
             bool looksLikeCall = who.size() >= 3;
@@ -82,8 +101,15 @@ struct YsfCore {
                 looksLikeCall = looksLikeCall &&
                                 (std::isalnum(static_cast<unsigned char>(ch)) || ch == '/');
             if (looksLikeCall) {
-                std::lock_guard<std::mutex> lk(m);
-                source = who;
+                {
+                    std::lock_guard<std::mutex> lk(m);
+                    source = who;
+                }
+                if (pendingOver || who != overSource) {
+                    pendingOver = false;
+                    overSource = who;
+                    ++overs;
+                }
             }
         }
         if (packets == 0) setStatus("listening");
@@ -216,6 +242,10 @@ int ysf_start(YsfCore* c, const char* host, int port) {
     if (c->callsign.empty()) return -2;
     c->packets = 0;
     c->frames = 0;
+    c->overs = 0;
+    c->havePayload = false;
+    c->pendingOver = true;
+    c->overSource.clear();
     {
         std::lock_guard<std::mutex> lk(c->m);
         c->source.clear();
@@ -266,6 +296,7 @@ void ysf_set_delay(YsfCore* c, int datagrams) {
 int ysf_is_running(YsfCore* c) { return c && c->running ? 1 : 0; }
 int ysf_get_packets(YsfCore* c) { return c ? c->packets.load() : 0; }
 int ysf_get_frames(YsfCore* c) { return c ? c->frames.load() : 0; }
+int ysf_get_overs(YsfCore* c) { return c ? c->overs.load() : 0; }
 int ysf_get_dgid(YsfCore* c) { return c ? c->dgid.load() : -1; }
 
 static void copyOut(const std::string& s, char* buf, int n) {

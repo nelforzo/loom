@@ -71,6 +71,8 @@ protocol Session: AnyObject {
     var source: String { get }
     var packets: Int { get }
     var frames: Int { get }
+    /// Monotonic count of detected transmissions (overs).
+    var overCount: Int { get }
     var currentRoomID: RoomID? { get }
 
     func start() -> Bool
@@ -161,6 +163,7 @@ final class YsfSession: Session {
 
     var packets: Int { core.map { Int(ysf_get_packets($0)) } ?? 0 }
     var frames: Int { core.map { Int(ysf_get_frames($0)) } ?? 0 }
+    var overCount: Int { core.map { Int(ysf_get_overs($0)) } ?? 0 }
 
     var currentRoomID: RoomID? {
         guard let core else { return nil }

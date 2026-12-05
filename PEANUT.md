@@ -218,6 +218,10 @@ locally, never logged. The connection target becomes a tagged value:
 - There is no persistent text board or picture gallery like JapanLink's
   `/api/messages.json` / `/pictures.php`; those remain YSF-only. Peanut rooms
   linked to XLX are audio-only from this side.
+- **Scope decision:** keep Data & Log as the YSF/dashboard view. Surface Peanut
+  activity in the menu/status (source + room) and, if useful later, a
+  Peanut-specific activity view backed by `active.json` — do not force Peanut
+  into the data-room model.
 
 ## 7. The access code (important policy point)
 

@@ -178,6 +178,11 @@ whatever the dashboard chooses to publish; no live on-air decode; the endpoints
 are reflector-software-specific (Pa7lim dashboards). The window reports
 "No data feed published" for reflectors that do not expose them.
 
+Scope decision: **Data & Log stays YSF/Pa7lim-dashboard-specific.** Peanut has
+a different metadata surface (`active.json` / `whois.json`, no persistent board
+or picture gallery) and will not be forced into this model; see `PEANUT.md`
+§6.4.
+
 ### Option B — receive `DT=1` from the reflector (hard)
 
 Join the data room (existing DG-ID announce), record `YSFD` datagrams with

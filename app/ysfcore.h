@@ -25,6 +25,8 @@ float    ysf_get_gain(YsfCore*);
 int      ysf_is_running(YsfCore*);
 int      ysf_get_packets(YsfCore*);
 int      ysf_get_frames(YsfCore*);
+/* Count of detected transmissions (callsign changes and gaps). */
+int      ysf_get_overs(YsfCore*);
 int      ysf_get_dgid(YsfCore*);
 /* Copy a NUL-terminated snapshot into buf; never returns NULL. */
 void     ysf_get_status(YsfCore*, char* buf, int n);
