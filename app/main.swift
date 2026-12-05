@@ -332,6 +332,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             })
     }
 
+    /// The room the session is currently in, using the room list for its name
+    /// when available and a DG-ID/name fallback otherwise.
+    private func currentRoomRef() -> RoomRef? {
+        guard let current = session?.currentRoomID else { return nil }
+        if let room = rooms.first(where: { $0.id == current }) { return room }
+        switch current {
+        case .dgid(let value):
+            return RoomRef(id: current, name: "DG-ID \(value)", description: "")
+        case .name(let value):
+            return RoomRef(id: current, name: value, description: "")
+        }
+    }
+
+    @objc private func openFavorites() {
+        openDirectory()
+        directory?.selectFavoritesTab()
+    }
+
+    @objc private func connectSavedFavorite(_ sender: NSMenuItem) {
+        guard let favorite = sender.representedObject as? Favorite else { return }
+        connectFavorite(favorite.target, favorite.room)
+    }
+
     private func connectFavorite(_ newTarget: NetworkTarget, _ room: RoomRef) {
         if running, self.target == newTarget {
             settings.setRoomID(room.id, for: newTarget)
@@ -502,11 +525,7 @@ extension AppDelegate: NSMenuDelegate {
         } else {
             ensureRooms()
             let current = session?.currentRoomID
-            var currentRoom = rooms.first(where: { $0.id == current })
-            if currentRoom == nil, case .dgid(let value)? = current {
-                currentRoom = RoomRef(id: .dgid(value), name: "DG-ID \(value)",
-                                      description: "")
-            }
+            let currentRoom = currentRoomRef()
             if let room = currentRoom {
                 let fav = FavoritesStore.shared.isFavorite(target: target, room: room)
                 let title = fav ? "★ Remove \(room.name) from Favorites"
@@ -549,6 +568,48 @@ extension AppDelegate: NSMenuDelegate {
         }
         roomItem.submenu = roomMenu
         menu.addItem(roomItem)
+
+        let favoritesItem = NSMenuItem(title: "Favorites", action: nil, keyEquivalent: "")
+        let favoritesMenu = NSMenu()
+        if running, let room = currentRoomRef() {
+            let saved = FavoritesStore.shared.isFavorite(target: target, room: room)
+            let toggle = NSMenuItem(
+                title: saved ? "★ Remove \(room.name) from Favorites"
+                             : "☆ Add \(room.name) to Favorites",
+                action: #selector(toggleFavoriteRoom(_:)), keyEquivalent: "")
+            toggle.target = self
+            toggle.representedObject = room
+            favoritesMenu.addItem(toggle)
+        } else {
+            let hint = NSMenuItem(title: running ? "☆ Add current room (choose a room first)"
+                                                 : "Not connected",
+                                  action: nil, keyEquivalent: "")
+            hint.isEnabled = false
+            favoritesMenu.addItem(hint)
+        }
+        favoritesMenu.addItem(.separator())
+        let savedFavorites = FavoritesStore.shared.items
+        if savedFavorites.isEmpty {
+            let none = NSMenuItem(title: "No favorites yet", action: nil, keyEquivalent: "")
+            none.isEnabled = false
+            favoritesMenu.addItem(none)
+        } else {
+            for favorite in savedFavorites {
+                let item = NSMenuItem(title: "\(favorite.reflectorText) — \(favorite.room.name)",
+                                      action: #selector(connectSavedFavorite(_:)),
+                                      keyEquivalent: "")
+                item.target = self
+                item.representedObject = favorite
+                favoritesMenu.addItem(item)
+            }
+        }
+        favoritesMenu.addItem(.separator())
+        let manage = NSMenuItem(title: "Manage Favorites…",
+                                action: #selector(openFavorites), keyEquivalent: "")
+        manage.target = self
+        favoritesMenu.addItem(manage)
+        favoritesItem.submenu = favoritesMenu
+        menu.addItem(favoritesItem)
 
         menu.addItem(NSMenuItem(title: "Data & Log", action: #selector(openData),
                                 keyEquivalent: ""))

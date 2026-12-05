@@ -174,7 +174,11 @@ final class YsfSession: Session {
 
     var currentRoomID: RoomID? {
         guard let core else { return nil }
-        let value = Int(ysf_get_room(core))
-        return value >= 0 ? .dgid(value) : nil
+        let announced = Int(ysf_get_room(core))
+        if announced >= 0 { return .dgid(announced) }
+        // Before a room is announced, the last heard DG-ID still identifies
+        // the room the reflector is relaying to this session.
+        let heard = Int(ysf_get_dgid(core))
+        return heard >= 0 ? .dgid(heard) : nil
     }
 }

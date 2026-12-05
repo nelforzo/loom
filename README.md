@@ -43,9 +43,9 @@ the YSF one, and this file for the condensed summary.
   reflector; default room unless one was chosen before. The active reflector
   is shown read-only at the top of the menu.
 - **Favorites**: rooms, not just reflectors. Star the current room from Set
-  Room; favorites sort first and are marked there. The Reflectors window has a
-  **Favorites** tab listing saved reflector+room pairs for one-click
-  connect/join and removal.
+  Room or the main **Favorites** menu; favorites sort first and are marked
+  there. That menu also lists saved reflector+room pairs for one-click connect
+  and opens the Reflectors window's **Favorites** tab for management/removal.
 - Calm activity cue: the status icon pulses by reverse-video inversion while
   datagrams arrive, and the menu shows a fixed-width receiving/idle line;
   datagram/frame totals are in the icon tooltip.
