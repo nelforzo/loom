@@ -500,7 +500,7 @@ final class DirectoryWindowController: NSObject, NSTableViewDataSource, NSTableV
                 return
             }
             let favorite = favorites[row]
-            roomsLabel.stringValue = "\(favorite.reflectorText) — \(favorite.room.name)"
+            roomsLabel.stringValue = favorite.displayText
             roomsLabel.toolTip = favorite.room.description
             return
         }
@@ -619,7 +619,7 @@ final class DirectoryWindowController: NSObject, NSTableViewDataSource, NSTableV
             case "Reflector":
                 return cell(favorite.reflectorText, dim: pending)
             case "Room":
-                return cell(favorite.room.label, dim: pending)
+                return cell(favorite.isDefaultRoom ? "—" : favorite.room.label, dim: pending)
             default:
                 return cell(HeardStore.shared.relative("\(favorite.host):\(favorite.port)"),
                             mono: true, dim: pending)

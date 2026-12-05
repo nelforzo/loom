@@ -348,6 +348,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    private func reflectorDisplayName(for target: NetworkTarget) -> String {
+        DirectoryStore.shared.reflector(forKey: "\(target.host):\(target.port)")?.label
+            ?? target.address
+    }
+
     @objc private func openFavorites() {
         openDirectory()
         directory?.selectFavoritesTab()
@@ -607,9 +612,10 @@ extension AppDelegate: NSMenuDelegate {
         let favoritesMenu = NSMenu()
         if running, let room = currentRoomRef() {
             let saved = FavoritesStore.shared.isFavorite(target: target, room: room)
+            let label = room.id == .defaultRoom ? reflectorDisplayName(for: target) : room.name
             let toggle = NSMenuItem(
-                title: saved ? "★ Remove \(room.name) from Favorites"
-                             : "☆ Add \(room.name) to Favorites",
+                title: saved ? "★ Remove \(label) from Favorites"
+                             : "☆ Add \(label) to Favorites",
                 action: #selector(toggleFavoriteRoom(_:)), keyEquivalent: "")
             toggle.target = self
             toggle.representedObject = room
@@ -629,7 +635,7 @@ extension AppDelegate: NSMenuDelegate {
             favoritesMenu.addItem(none)
         } else {
             for favorite in savedFavorites {
-                let item = NSMenuItem(title: "\(favorite.reflectorText) — \(favorite.room.name)",
+                let item = NSMenuItem(title: favorite.displayText,
                                       action: #selector(connectSavedFavorite(_:)),
                                       keyEquivalent: "")
                 item.target = self

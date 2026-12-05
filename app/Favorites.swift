@@ -52,6 +52,16 @@ struct Favorite: Codable, Equatable {
 
     var key: String { "\(targetKind)|\(host)|\(port)|\(roomKind)|\(roomValue)" }
 
+    var isDefaultRoom: Bool {
+        if case .defaultRoom = roomID { return true }
+        return false
+    }
+
+    /// With no room/DG-ID, the favorite is simply the reflector.
+    var displayText: String {
+        isDefaultRoom ? reflectorText : "\(reflectorText) — \(room.name)"
+    }
+
     var reflectorText: String {
         DirectoryStore.shared.reflector(forKey: "\(host):\(port)")?.label
             ?? "\(host):\(port)"
