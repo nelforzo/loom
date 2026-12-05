@@ -178,14 +178,10 @@ final class YsfSession: Session {
 
     var currentRoomID: RoomID? {
         guard let core else { return nil }
+        // ysf_get_room only reflects a room this client explicitly announced.
+        // A heard DG-ID is not a selection and would make the same default
+        // room look like different rooms, so do not infer from it.
         let announced = Int(ysf_get_room(core))
-        if announced >= 0 { return .dgid(announced) }
-        // Before a room is announced, the last heard DG-ID still identifies
-        // the room the reflector is relaying to this session.
-        let heard = Int(ysf_get_dgid(core))
-        if heard >= 0 { return .dgid(heard) }
-        // Nothing heard yet: the session is in the reflector's default room,
-        // which is still meaningful (and favoritable).
-        return .defaultRoom
+        return announced >= 0 ? .dgid(announced) : .defaultRoom
     }
 }
