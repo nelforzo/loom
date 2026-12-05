@@ -42,9 +42,9 @@ the YSF one, and this file for the condensed summary.
   **Set Room**: each reflector's rooms by DG-ID (pa7lim style), remembered per
   reflector; default room unless one was chosen before. The active reflector
   is shown read-only at the top of the menu.
-- **Favorites**: rooms, not just reflectors. Star the current room from Set
-  Room or the main **Favorites** menu; favorites sort first and are marked
-  there. That menu also lists saved reflector+room pairs for one-click connect
+- **Favorites**: rooms, not just reflectors. Star the current room from the
+  main **Favorites** menu; favorites sort first and are marked in Set Room.
+  That menu also lists saved reflector+room pairs for one-click connect
   and opens the Reflectors window's **Favorites** tab for management/removal.
   The reflector's **default room** can be starred even before a DG-ID is known
   or when no room list is available.

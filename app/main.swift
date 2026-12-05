@@ -536,17 +536,6 @@ extension AppDelegate: NSMenuDelegate {
             ensureRooms()
             let current = session?.currentRoomID
             let currentRoom = currentRoomRef()
-            if let room = currentRoom {
-                let fav = FavoritesStore.shared.isFavorite(target: target, room: room)
-                let title = fav ? "★ Remove \(room.name) from Favorites"
-                                : "☆ Add \(room.name) to Favorites"
-                let toggle = NSMenuItem(title: title, action: #selector(toggleFavoriteRoom(_:)),
-                                        keyEquivalent: "")
-                toggle.target = self
-                toggle.representedObject = room
-                roomMenu.addItem(toggle)
-                roomMenu.addItem(.separator())
-            }
             if rooms.isEmpty {
                 let msg = roomsLoading ? "Loading rooms…" : "No room list for this reflector"
                 let placeholder = NSMenuItem(title: msg, action: nil, keyEquivalent: "")

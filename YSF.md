@@ -274,8 +274,8 @@ reflector: 20 datagrams, 90 frames played, no dropouts.
   Reflector** (Choose Reflector… / Enter Address…), **Set Room**, **Data &
   Log**, **Callsign**, **Peanut Access Code**, **Quit**. The connected reflector
   is shown read-only at the top and repeated inside Set Reflector for when idle.
-- **Favorites** are room-level: Set Room and the main **Favorites** menu toggle
-  the current room in/out (☆/★), favorited rooms are starred and sorted first,
+- **Favorites** are room-level: the main **Favorites** menu toggles the current
+  room in/out (☆/★), favorited rooms are starred and sorted first in Set Room,
   and both the Favorites menu and the Reflectors window's **Favorites** tab
   offer one-click connect/join and removal.
 - The status icon pulses (reverse-video inversion) while datagrams arrive and
