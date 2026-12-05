@@ -19,6 +19,12 @@ struct Room {
     let name: String
     let description: String
     let dgid: Int
+
+    /// Pa7lim/JapanLink data rooms (text + photo exchange).
+    var isDataRoom: Bool {
+        let hay = (name + " " + description).lowercased()
+        return ["message", "picture", "photo", "data"].contains { hay.contains($0) }
+    }
 }
 
 final class HeardStore {
@@ -55,6 +61,73 @@ final class HeardStore {
         if s < 3600 { return "\(s / 60) min ago" }
         if s < 86400 { return "\(s / 3600) h ago" }
         return "\(s / 86400) d ago"
+    }
+}
+
+/// A station heard on a reflector. Persisted so the log survives restarts.
+struct HeardEntry: Codable {
+    let call: String
+    let dgid: Int
+    let date: Double
+}
+
+/// A heard entry paired with the reflector it came from (global log view).
+struct GlobalHeardEntry {
+    let reflector: String
+    let call: String
+    let dgid: Int
+    let date: Double
+}
+
+final class LastHeardStore {
+    static let shared = LastHeardStore()
+    private var map: [String: [HeardEntry]] = [:]
+    private let url: URL
+    private let limit = 250
+
+    private init() {
+        let dir = FileManager.default.urls(for: .applicationSupportDirectory,
+                                           in: .userDomainMask)[0]
+            .appendingPathComponent("StringsX", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        url = dir.appendingPathComponent("lastheard.json")
+        if let data = try? Data(contentsOf: url),
+           let raw = try? JSONDecoder().decode([String: [HeardEntry]].self, from: data) {
+            map = raw
+        }
+    }
+
+    private func save() {
+        if let data = try? JSONEncoder().encode(map) {
+            try? data.write(to: url, options: .atomic)
+        }
+    }
+
+    func append(key: String, call: String, dgid: Int) {
+        var list = map[key] ?? []
+        list.append(HeardEntry(call: call, dgid: dgid,
+                               date: Date().timeIntervalSince1970))
+        if list.count > limit { list.removeFirst(list.count - limit) }
+        map[key] = list
+        save()
+    }
+
+    /// Every reflector's entries, newest first (the log is global).
+    func allEntries() -> [GlobalHeardEntry] {
+        var out: [GlobalHeardEntry] = []
+        for (key, list) in map {
+            for e in list {
+                out.append(GlobalHeardEntry(reflector: key, call: e.call,
+                                            dgid: e.dgid, date: e.date))
+            }
+        }
+        out.sort { $0.date > $1.date }
+        return out
+    }
+
+    func clearAll() {
+        map.removeAll()
+        save()
     }
 }
 
@@ -115,6 +188,17 @@ final class DirectoryStore {
         "94.72.113.36": "worldlink.pa7lim.nl",
         "161.97.73.43": "europelink.pa7lim.nl",
     ]
+
+    /// The host that serves the reflector's public dashboard (rooms, messages,
+    /// pictures). Usually the same host; a few known networks are listed by IP
+    /// in the host file but serve their dashboard by name.
+    func dashboardHost(for host: String) -> String { dashboardHosts[host] ?? host }
+
+    /// Directory entry for an address, if the host list has loaded (or it is
+    /// one of the built-in reflectors). Used to show a name instead of an IP.
+    func reflector(forKey key: String) -> Reflector? {
+        items.first { $0.key == key } ?? builtin.first { $0.key == key }
+    }
 
     /// Pa7lim-style reflectors publish their rooms (DG-ID + name) at
     /// /api/rooms.json. Read-only; cached per host for the session.

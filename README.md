@@ -22,6 +22,8 @@ registered, no credentials are stored, and nothing is distributed.
 | `RESEARCH.md` | phase 1 WIRES-X feasibility report — **public snapshot, closed** |
 | `RESEARCH-PHASE2.md` | WIRES-X client internals: config obfuscation, endpoints, wire framing, why the track stopped |
 | `YSF.md` | the YSF track: validation, protocol, app, rooms, decisions |
+| `DATA-ROOMS.md` | text-message and picture rooms: dashboard JSON, `DT=1` data frames, the read-only view |
+| `PEANUT.md` | Peanut network research: UDP/PCM protocol, access code, plan for native receive support |
 | `third_party/ysf/README.md` | provenance of the vendored YSF helpers |
 
 Read `RESEARCH-PHASE2.md` §5 for the WIRES-X wire format, `YSF.md` §8–13 for
@@ -36,15 +38,26 @@ the YSF one, and this file for the condensed summary.
 - Connect to a YSF reflector by host/port, or pick one from a searchable
   directory (public Pi-Star/DVRef host file, cached locally).
 - Plays the room's voice through CoreAudio (8 kHz AMBE+2 → device).
-- **Room** submenu: each reflector's rooms by DG-ID (pa7lim style), remembered
-  per reflector; default room unless one was chosen before.
+- **Set Reflector** (choose from the directory or enter an address) and
+  **Set Room**: each reflector's rooms by DG-ID (pa7lim style), remembered per
+  reflector; default room unless one was chosen before. The active reflector
+  is shown read-only at the top of the menu.
+- Calm activity cue: the status icon pulses by reverse-video inversion while
+  datagrams arrive, and the menu shows a fixed-width receiving/idle line;
+  datagram/frame totals are in the icon tooltip.
+- **Data & Log**: read-only view of a reflector's data rooms — the
+  text-message tail and the picture gallery published by the dashboard. It
+  polls `/api/messages.json` and scrapes `/pictures.php`; nothing is sent and
+  no session is needed. A third **Last Heard (all)** tab is a local, persistent
+  log of every callsign heard on any reflector, with the reflector and time
+  (`lastheard.json`). See `DATA-ROOMS.md`.
 - **Volume** 1×–32× with a soft-knee limiter (the decoder is calibrated to the
   AMBE-3000R and is quiet on desktop speakers), **Mute**, status, source
   callsign and DG-ID.
 - Receive-only by construction: the only packets sent are the 14-byte `YSFP`
   connect/keepalive and, when a room is chosen, one `YSFD` header frame.
 
-No dock icon (`LSUIElement`); the bundle icon comes from `stringsx.jpg`.
+No dock icon (`LSUIElement`); the bundle icon comes from `stringsx_glass.png`.
 
 ---
 
@@ -128,7 +141,7 @@ tools/
   wiresx_codec.py      WIRES-X blob decoders + topology snapshot
   *_selftest.sh        reproducible tests (see §6)
 third_party/ysf/       vendored convolution, Golay, CRC, FICH (GPL-2.0+)
-stringsx.jpg           icon artwork (Makefile builds AppIcon.icns)
+stringsx_glass.png     icon artwork (Makefile builds AppIcon.icns)
 artifacts/             ignored: vendor builds, captures, snapshots
 ```
 
@@ -204,8 +217,9 @@ diffing (no account, no writes).
 
 1. **Data rooms** (`MESSAGES`, `PICTURES`, `JAPAN-DATA`) are not supported:
    they use `DT=1` frames. Read-only integration is easy — the reflector
-   publishes `/api/messages.json` and `/pictures.php` — sending needs the
-   data-frame format (no public client implements it).
+   publishes `/api/messages.json`, `/api/logging.json` and `/pictures.php`.
+   Sending text is designed in `DATA-ROOMS.md` §7 but needs a real `DT=1`
+   capture first; no public client implements the sender.
 2. **VW (IMBE, DT=3)** decoding is not wired in, although mbevocoder supports
    it (`MBE_LAYOUT_YSF_VW`).
 3. **VD mode 1** (`DT=0`) decodes, but its DCH is untested; mode 2 is what the
@@ -216,3 +230,6 @@ diffing (no account, no writes).
 5. **No AGC**: volume is a fixed gain plus a limiter, so station levels vary.
 6. Network behaviour is documented from static analysis and a handful of live
    sessions; nothing is covered by an automated integration test.
+7. **Peanut** servers (`peanut.xreflector-jp.org`, etc.) are not supported
+   natively yet. They are YSF/Fusion-linked but speak a different UDP/PCM
+   protocol; feasibility and plan are in `PEANUT.md`.

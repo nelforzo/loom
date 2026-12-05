@@ -9,7 +9,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var muted = false
     private var iconTimer: Timer?
     private var directory: DirectoryWindowController?
+    private var dataWindow: DataWindowController?
     private var notedKey: String?
+    private var lastLogged = ""
+    private var lastPackets = 0
+    private var lastPacketAt = Date.distantPast
+    private var pulse = false
+    private var receiving = false
+    private var menuOpen = false
+    private weak var menuSourceItem: NSMenuItem?
+    private weak var menuCountsItem: NSMenuItem?
     private var rooms: [Room] = []
     private var roomsFor: String?
     private var roomsLoading = false
@@ -45,10 +54,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem.menu = NSMenu()
         statusItem.menu?.delegate = self
 
+        // The menu is a snapshot while open; these let the 0.5 s icon timer
+        // refresh the live entries in place instead of waiting for a reopen.
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(menuDidBeginTracking),
+            name: NSMenu.didBeginTrackingNotification, object: statusItem.menu)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(menuDidEndTracking),
+            name: NSMenu.didEndTrackingNotification, object: statusItem.menu)
+
         iconTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
             self?.refreshIcon()
         }
         RunLoop.main.add(iconTimer!, forMode: .common)
+
+        // Load the host list early so the menu can show reflector names rather
+        // than bare addresses (and the directory is ready when opened).
+        DirectoryStore.shared.load {}
+    }
+
+    /// Reflector name for the current address, when the directory knows it.
+    private var reflectorLabel: String? {
+        DirectoryStore.shared.reflector(forKey: "\(host):\(port)")?.label
+    }
+
+    /// A menu item title with a dim, monospaced second line (address).
+    private func twoLineTitle(_ top: String, _ bottom: String) -> NSAttributedString {
+        let out = NSMutableAttributedString()
+        out.append(NSAttributedString(string: top + "\n", attributes: [
+            .font: NSFont.menuFont(ofSize: 13),
+            .foregroundColor: NSColor.labelColor,
+        ]))
+        out.append(NSAttributedString(string: bottom, attributes: [
+            .font: NSFont.monospacedSystemFont(ofSize: 11, weight: .regular),
+            .foregroundColor: NSColor.secondaryLabelColor,
+        ]))
+        return out
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -61,6 +102,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return image
     }
 
+    /// Connected icon at a fixed canvas size. The "inverted" variant draws an
+    /// adaptive pill behind the symbol and knocks the glyph out of it, so it
+    /// reads as a reverse-video flash (white pill in dark mode, dark in light).
+    private func connectedIcon(inverted: Bool) -> NSImage? {
+        let config = NSImage.SymbolConfiguration(pointSize: 15, weight: .regular)
+        guard let symbol = NSImage(systemSymbolName: "antenna.radiowaves.left.and.right",
+                                   accessibilityDescription: "StringsX")?
+                .withSymbolConfiguration(config) else { return nil }
+        let pad: CGFloat = 2
+        let size = NSSize(width: ceil(symbol.size.width) + pad * 2,
+                          height: ceil(symbol.size.height) + pad * 2)
+        let image = NSImage(size: size, flipped: false) { rect in
+            let glyph = rect.insetBy(dx: pad, dy: pad)
+            if inverted {
+                NSColor.labelColor.setFill()
+                let r = min(4.0, rect.height / 2)
+                NSBezierPath(roundedRect: rect, xRadius: r, yRadius: r).fill()
+                symbol.draw(in: glyph, from: .zero, operation: .destinationOut,
+                            fraction: 1.0)
+            } else {
+                symbol.draw(in: glyph, from: .zero, operation: .sourceOver,
+                            fraction: 1.0)
+            }
+            return true
+        }
+        image.isTemplate = !inverted
+        return image
+    }
+
     private func text(_ fn: (OpaquePointer?, UnsafeMutablePointer<CChar>?, Int32) -> Void) -> String {
         var buf = [CChar](repeating: 0, count: 256)
         fn(core, &buf, 256)
@@ -69,24 +139,85 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private var running: Bool { core != nil && ysf_is_running(core) != 0 }
 
+    @objc private func menuDidBeginTracking() { menuOpen = true }
+    @objc private func menuDidEndTracking() { menuOpen = false }
+
+    /// A compact activity line with a fixed width, so the menu does not
+    /// resize as counters change.
+    private func activityTitle(_ receiving: Bool) -> NSAttributedString {
+        let base = receiving ? "● receiving" : "○ idle"
+        let padded = base + String(repeating: "\u{2007}",
+                                   count: max(0, 12 - base.count))
+        return NSAttributedString(string: padded, attributes: [
+            .font: NSFont.monospacedSystemFont(ofSize: 11, weight: .regular),
+            .foregroundColor: receiving ? NSColor.systemGreen : NSColor.secondaryLabelColor,
+        ])
+    }
+
+    /// Last-heard line padded to a fixed width, so callsign length does not
+    /// change the menu width.
+    private func lastHeardTitle(_ source: String) -> NSAttributedString {
+        let base = source.isEmpty ? "Last heard: no station yet" : "Last heard: \(source)"
+        let padded = base + String(repeating: "\u{2007}",
+                                   count: max(0, 28 - base.count))
+        return NSAttributedString(string: padded, attributes: [
+            .font: NSFont.menuFont(ofSize: 13),
+        ])
+    }
+
+    /// Update the visible menu's dynamic rows while it is open.
+    private func updateLiveMenu() {
+        guard running else { return }
+        if let item = menuSourceItem {
+            let title = lastHeardTitle(text(ysf_get_source))
+            if item.attributedTitle?.string != title.string { item.attributedTitle = title }
+        }
+        if let item = menuCountsItem {
+            let title = activityTitle(receiving)
+            if item.attributedTitle?.string != title.string { item.attributedTitle = title }
+        }
+    }
+
     private func refreshIcon() {
+        let packets = running ? Int(ysf_get_packets(core)) : 0
+        let frames = running ? Int(ysf_get_frames(core)) : 0
+
+        // Activity is "receiving" for a short while after the last datagram, so
+        // the icon pulses instead of showing a number that jumps around.
+        if packets > lastPackets { lastPacketAt = Date() }
+        lastPackets = packets
+        receiving = running && Date().timeIntervalSince(lastPacketAt) < 1.5
+
         // Remember reflectors we actually hear, for the directory's "Heard" column.
-        if running, ysf_get_packets(core) > 0 {
+        if running, packets > 0 {
             let key = "\(host):\(port)"
             if notedKey != key {
                 notedKey = key
                 HeardStore.shared.note(key)
             }
+            // Log each new source callsign once, in the Last Heard tab.
+            let src = text(ysf_get_source)
+            if !src.isEmpty && src != lastLogged {
+                lastLogged = src
+                LastHeardStore.shared.append(key: key, call: src,
+                                             dgid: Int(ysf_get_dgid(core)))
+                if let w = dataWindow, w.isShowing { w.reloadLastHeard() }
+            }
         }
-        let name: String
-        if running && text(ysf_get_status) == "listening" {
-            name = "antenna.radiowaves.left.and.right"
-        } else if running {
-            name = "antenna.radiowaves.left.and.right.circle"
+
+        let image: NSImage?
+        if !running {
+            image = icon("antenna.radiowaves.left.and.right.slash")
+        } else if receiving {
+            pulse.toggle()
+            image = connectedIcon(inverted: pulse)
         } else {
-            name = "antenna.radiowaves.left.and.right.slash"
+            image = connectedIcon(inverted: false)
         }
-        statusItem.button?.image = icon(name)
+        statusItem.button?.image = image
+        statusItem.button?.toolTip = running
+            ? "\(packets) datagrams · \(frames) frames" : nil
+        if menuOpen { updateLiveMenu() }
     }
 
     private func start(host h: String, port p: Int) {
@@ -102,6 +233,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ysf_set_delay(core, 3)
         ysf_set_gain(core, Float(gain))
         notedKey = nil
+        lastLogged = ""
+        lastPackets = 0
+        lastPacketAt = .distantPast
+        pulse = false
         // Default room unless this reflector has a previously chosen one.
         if let saved = defaults.object(forKey: "room.\(h):\(p)") as? Int {
             ysf_set_room(core, Int32(saved))
@@ -178,6 +313,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    @objc private func openData() {
+        if dataWindow == nil { dataWindow = DataWindowController() }
+        dataWindow?.show(host: host)
+    }
+
     @objc private func toggleMute() {
         muted.toggle()
         if let core { ysf_set_muted(core, muted ? 1 : 0) }
@@ -233,15 +373,25 @@ extension AppDelegate: NSMenuDelegate {
         menu.addItem(head)
 
         if running {
-            let src = NSMenuItem(title: source.isEmpty ? "no station yet" : source,
-                                 action: nil, keyEquivalent: "")
+            // Active reflector indicator: read-only, name above and address
+            // below. Changing it is done from the "Set Reflector" entry.
+            let ref = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+            ref.attributedTitle = twoLineTitle(reflectorLabel ?? host,
+                                               "\(host):\(port)")
+            ref.isEnabled = false
+            ref.toolTip = "Active reflector"
+            menu.addItem(ref)
+
+            let src = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+            src.attributedTitle = lastHeardTitle(source)
             src.isEnabled = false
+            menuSourceItem = src
             menu.addItem(src)
-            let dgid = Int(ysf_get_dgid(core))
-            var line = "\(packets) datagrams · \(frames) frames"
-            if dgid >= 0 { line += " · DG-ID \(dgid)" }
-            let counts = NSMenuItem(title: line, action: nil, keyEquivalent: "")
+            let counts = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+            counts.attributedTitle = activityTitle(receiving)
             counts.isEnabled = false
+            counts.toolTip = "\(packets) datagrams · \(frames) frames"
+            menuCountsItem = counts
             menu.addItem(counts)
         }
 
@@ -267,10 +417,44 @@ extension AppDelegate: NSMenuDelegate {
                                         keyEquivalent: "")
             volumeItem.submenu = volumeMenu
             menu.addItem(volumeItem)
+        }
 
+        menu.addItem(.separator())
+
+        // "Set Reflector" is an action; the current (or last, when idle)
+        // reflector is shown read-only inside it.
+        let reflectorItem = NSMenuItem(title: "Set Reflector", action: nil,
+                                       keyEquivalent: "")
+        let reflectorMenu = NSMenu()
+        let currentItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+        currentItem.attributedTitle = twoLineTitle(reflectorLabel ?? host,
+                                                   "\(host):\(port)")
+        currentItem.isEnabled = false
+        reflectorMenu.addItem(currentItem)
+        reflectorMenu.addItem(.separator())
+        let choose = NSMenuItem(title: "Choose Reflector…",
+                                action: #selector(openDirectory), keyEquivalent: "r")
+        choose.target = self
+        reflectorMenu.addItem(choose)
+        let manual = NSMenuItem(title: "Enter Address…",
+                                action: #selector(editHost), keyEquivalent: "")
+        manual.target = self
+        reflectorMenu.addItem(manual)
+        reflectorItem.submenu = reflectorMenu
+        menu.addItem(reflectorItem)
+
+        // Room sits directly below the reflector: same server -> room hierarchy.
+        let roomItem = NSMenuItem(title: "Set Room", action: nil, keyEquivalent: "")
+        let roomMenu = NSMenu()
+        if !running {
+            let placeholder = NSMenuItem(title: "Not connected", action: nil,
+                                         keyEquivalent: "")
+            placeholder.isEnabled = false
+            roomMenu.addItem(placeholder)
+            roomItem.isEnabled = false
+        } else {
             ensureRooms()
             let current = Int(ysf_get_room(core))
-            let roomMenu = NSMenu()
             if rooms.isEmpty {
                 let msg = roomsLoading ? "Loading rooms…" : "No room list for this reflector"
                 let placeholder = NSMenuItem(title: msg, action: nil, keyEquivalent: "")
@@ -286,21 +470,18 @@ extension AppDelegate: NSMenuDelegate {
                 item.toolTip = r.description
                 roomMenu.addItem(item)
             }
-            let title = rooms.first(where: { $0.dgid == current }).map { "Room: \($0.name)" }
-                ?? (current >= 0 ? "Room: DG-ID \(current)" : "Room: default")
-            let roomItem = NSMenuItem(title: title, action: nil, keyEquivalent: "")
-            roomItem.submenu = roomMenu
-            menu.addItem(roomItem)
+            roomItem.title = rooms.first(where: { $0.dgid == current })
+                .map { "Set Room: \($0.name)" }
+                ?? (current >= 0 ? "Set Room: DG-ID \(current)" : "Set Room: default")
         }
+        roomItem.submenu = roomMenu
+        menu.addItem(roomItem)
 
-        menu.addItem(.separator())
-        menu.addItem(NSMenuItem(title: "Reflectors…", action: #selector(openDirectory),
-                                keyEquivalent: "r"))
+        menu.addItem(NSMenuItem(title: "Data & Log", action: #selector(openData),
+                                keyEquivalent: ""))
         let callItem = NSMenuItem(title: "Callsign: \(callsign.isEmpty ? "—" : callsign)",
                                   action: #selector(editCallsign), keyEquivalent: "")
         menu.addItem(callItem)
-        menu.addItem(NSMenuItem(title: "Reflector: \(host):\(port)",
-                                action: #selector(editHost), keyEquivalent: ""))
 
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Quit", action: #selector(quit), keyEquivalent: "q"))

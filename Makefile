@@ -26,7 +26,7 @@ $(MBE):
 %.o: %.cpp
 	clang++ $(CXXFLAGS) -c $< -o $@
 
-$(ICON): stringsx.jpg
+$(ICON): stringsx_glass.png
 	@rm -rf $(ICONSET)
 	@mkdir -p $(ICONSET)
 	@for s in 16 32 128 256 512; do \
@@ -35,12 +35,12 @@ $(ICON): stringsx.jpg
 	done
 	@iconutil -c icns $(ICONSET) -o $@
 
-$(BIN): $(CORE_OBJ) $(MBE) app/main.swift app/Directory.swift app/bridge.h app/Info.plist $(ICON)
+$(BIN): $(CORE_OBJ) $(MBE) app/main.swift app/Directory.swift app/Data.swift app/bridge.h app/Info.plist $(ICON)
 	@mkdir -p $(APP)/Contents/MacOS $(APP)/Contents/Resources
 	cp app/Info.plist $(APP)/Contents/Info.plist
 	cp $(ICON) $(APP)/Contents/Resources/AppIcon.icns
 	swiftc -O -import-objc-header app/bridge.h \
-	    app/main.swift app/Directory.swift $(CORE_OBJ) $(MBE) \
+	    app/main.swift app/Directory.swift app/Data.swift $(CORE_OBJ) $(MBE) \
 	    -framework AppKit -framework AudioToolbox -lc++ -o $(BIN)
 
 run: all

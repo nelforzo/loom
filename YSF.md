@@ -265,10 +265,20 @@ reflector: 20 datagrams, 90 frames played, no dropouts.
 `StringsX.app` — built by `make` (or `make run` to launch):
 
 - AppKit `NSStatusItem`; no dock icon (`LSUIElement`). The bundle icon is
-  built from `stringsx.jpg` into `AppIcon.icns` by `make`.
-- Menu shows status, the last source callsign from the DCH, and datagram/frame
-  counts, refreshed each time the menu opens.
-- **Connect / Disconnect**, **Mute**, **Callsign…**, **Reflector…**, **Quit**.
+  built from `stringsx_glass.png` into `AppIcon.icns` by `make`.
+- Menu shows status, the active reflector (read-only name + address), the last
+  source callsign from the DCH, and a fixed-width **receiving / idle** line;
+  datagram/frame totals moved to the status-item tooltip. The open menu is
+  updated in place, so the talker changes without reopening it.
+- Menu entries: **Connect / Disconnect**, **Mute**, **Volume**, **Set
+  Reflector** (Choose Reflector… / Enter Address…), **Set Room**, **Data &
+  Log**, **Callsign**, **Quit**. The connected reflector is shown read-only at
+  the top and repeated inside Set Reflector for when idle.
+- The status icon pulses (reverse-video inversion) while datagrams arrive and
+  is steady when idle; both connected variants use the same canvas width.
+- **Data & Log** opens a three-tab window: Messages and Pictures (read-only
+  dashboard feeds, `DATA-ROOMS.md`) and Last Heard (a global, persistent local
+  log of callsigns/rooms/times from every reflector).
 - Callsign, host and port live in `UserDefaults` (local preferences, never in
   the repository); the callsign is still never hardcoded.
 - The room list for the connected reflector is fetched as soon as the session
@@ -311,7 +321,9 @@ C API over it for the app; `tools/ysf_rx.cpp` uses the same pieces for
 - **Heard** is local knowledge, not the network's: when the app actually
   receives voice from a reflector it records `host:port` and a timestamp in
   `heard.json` (same directory), and the list sorts recently-heard first.
-  Nothing is uploaded and no dashboard is scraped.
+  Individual callsigns from every reflector are kept in `lastheard.json` and
+  shown in the Data & Log window's **Last Heard (all)** tab, with reflector and
+  time. Nothing is uploaded and no dashboard is scraped.
 
 ## 12. Rooms and DG-ID (research result)
 
@@ -347,12 +359,13 @@ hostname. The app therefore maps the known pa7lim networks to their dashboard
 hosts (JapanLink, Worldlink, Europelink) when fetching rooms, and ignores
 records without a DG-ID.
 
-## 13. Room selection (experimental)
+## 13. Room selection
 
-The app's menu now has a **Room** submenu for the connected reflector, listing
-each room as `DG-ID  name` with a checkmark on the current one. Selecting a
-room sends **one** `YSFD` header frame (`FI=0`, `DT=2`, `FN=0`, `FT=6`) carrying
-the wanted DG-ID; nothing else is transmitted.
+The app's menu has a **Set Room** submenu (directly below Set Reflector) for the
+connected reflector, listing each room as `DG-ID  name` with a checkmark on the
+current one. Selecting a room sends **one** `YSFD` header frame (`FI=0`,
+`DT=2`, `FN=0`, `FT=6`) carrying the wanted DG-ID; nothing else is transmitted.
+This was verified on JapanLink: the announce moves the session.
 
 - CLI: `ysf_rx play --host H --room 9`
 - The DG-ID lives in the low 7 bits of the fourth FICH byte — the same byte the
@@ -370,7 +383,10 @@ session under the new room. Nothing in the client assumes success.
 
 ## 14. Next concrete actions
 
-1. Confirm on JapanLink whether the announce moves the session (WELCOME → JAPAN
-   etc.). If it does, keep the picker; if not, revert to browse-only.
-2. If it works: remember the last room per reflector and re-announce on connect.
+1. Peanut receive support (`PEANUT.md`): a separate UDP/PCM core and a
+   server/room picker; no codec work is needed for that path.
+2. `DT=1` data decoding/sending (`DATA-ROOMS.md`); sending is gated on a real
+   capture of a text frame.
+3. Optional: log Last Heard per over/session rather than only on a callsign
+   change.
 
