@@ -403,12 +403,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             error.runModal()
             return
         }
+        if !rooms.isEmpty, !rooms.contains(where: { $0.dgid == value }) {
+            let confirm = NSAlert()
+            confirm.messageText = "DG-ID \(value) is not in this reflector's room list"
+            confirm.informativeText = "The reflector may not have this room. Set it anyway?"
+            confirm.addButton(withTitle: "Set")
+            confirm.addButton(withTitle: "Cancel")
+            guard confirm.runModal() == .alertFirstButtonReturn else { return }
+        }
         let room = rooms.first(where: { $0.dgid == value })
             ?? RoomRef(id: .dgid(value), name: "DG-ID \(value)",
                        description: "Manually set DG-ID")
         settings.setRoomID(.dgid(value), for: target)
         session?.setRoom(room)
         statusItem.menu?.update()
+    }
+
+    @objc private func useDefaultRoom() {
+        if session?.currentRoomID == .defaultRoom { return }
+        settings.setRoomID(.defaultRoom, for: target)
+        if running {
+            start(target: target)
+        } else {
+            statusItem.menu?.update()
+        }
     }
 
     @objc private func toggleFavoriteRoom(_ sender: NSMenuItem) {
@@ -571,6 +589,11 @@ extension AppDelegate: NSMenuDelegate {
             ensureRooms()
             let current = session?.currentRoomID
             let currentRoom = currentRoomRef()
+            let defaultItem = NSMenuItem(title: "Default room (no DG-ID)",
+                                         action: #selector(useDefaultRoom), keyEquivalent: "")
+            defaultItem.target = self
+            defaultItem.state = current == .defaultRoom ? .on : .off
+            roomMenu.addItem(defaultItem)
             let manual = NSMenuItem(title: "Enter DG-ID…",
                                     action: #selector(enterDGID), keyEquivalent: "")
             manual.target = self

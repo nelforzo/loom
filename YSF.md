@@ -381,10 +381,13 @@ This was verified on JapanLink: the announce moves the session.
 
 The Yaesu term for the value is **DG-ID**; the reflector/dashboard calls the
 resulting talk group a *room*. The submenu therefore also has **Enter DG-ID…**,
-which works with or without a fetched room list. With no DG-ID selected the
-session stays in the reflector's **default room** — that is not the same as
-explicitly requesting DG-ID 0. Favorites keep a room name when one is known
-and otherwise fall back to `DG-ID n`; the default is stored as `Default room`.
+which works with or without a fetched room list, and **Default room (no
+DG-ID)**, which clears the saved DG-ID and reconnects to the reflector's
+default. With no DG-ID selected the session stays in that default room — that
+is not the same as explicitly requesting DG-ID 0. A manually entered DG-ID is
+not validated by the client; if the room list is available and lacks it, the
+app asks before setting it. Favorites keep a room name when one is known and
+otherwise fall back to `DG-ID n`; the default is stored as `Default room`.
 
 - CLI: `ysf_rx play --host H --room 9`
 - The DG-ID lives in the low 7 bits of the fourth FICH byte — the same byte the

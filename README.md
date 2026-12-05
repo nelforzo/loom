@@ -41,8 +41,10 @@ the YSF one, and this file for the condensed summary.
 - **Set Reflector** (choose from the directory or enter an address) and
   **Set Room**: each reflector's rooms by DG-ID (pa7lim style), remembered per
   reflector; default room unless one was chosen before. **Enter DG-ID…** sets
-  the Yaesu DG-ID directly, so a room list is not required. The active
-  reflector is shown read-only at the top of the menu.
+  the Yaesu DG-ID directly, so a room list is not required (a DG-ID missing
+  from the published list asks for confirmation), and **Default room (no
+  DG-ID)** returns to the reflector's default. The active reflector is shown
+  read-only at the top of the menu.
 - **Favorites**: rooms, not just reflectors. Star the current room from the
   main **Favorites** menu; favorites sort first and are marked in Set Room.
   That menu also lists saved reflector+room pairs for one-click connect
