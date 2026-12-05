@@ -13,10 +13,12 @@
 
 #include <cstdio>
 
+#include <algorithm>
 #include <atomic>
 #include <cctype>
 #include <chrono>
 #include <cstring>
+#include <deque>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -30,6 +32,9 @@ struct YsfCore {
     std::atomic<int> packets{0};
     std::atomic<int> frames{0};
     std::atomic<int> overs{0};
+    std::atomic<bool> subCapture{false};
+    std::mutex subMutex;
+    std::deque<int16_t> subPcm;
     std::atomic<int> delay{3};
     std::atomic<int> dgid{-1};
     std::atomic<int> pendingRoom{-1};
@@ -82,6 +87,26 @@ struct YsfCore {
         }
         const auto& info = decoder.lastInfo();
         dgid = info.dgid;
+
+        if (subCapture) {
+            constexpr size_t kSamples = eng::kBlocks * eng::kFrameSamples;
+            float peak = 0.0f;
+            for (size_t i = 0; i < kSamples; ++i)
+                peak = std::max(peak, std::fabs(float(out[i])));
+            // The decoder is calibrated to the AMBE-3000R and is quiet. Give
+            // the ASR a consistent level without touching playback gain.
+            const float g = peak > 0.0f ? std::min(8.0f, 16000.0f / peak) : 1.0f;
+            int16_t sub[kSamples];
+            for (size_t i = 0; i < kSamples; ++i) {
+                float v = float(out[i]) * g;
+                sub[i] = int16_t(std::max(-32768.0f, std::min(32767.0f, v)));
+            }
+            std::lock_guard<std::mutex> lk(subMutex);
+            for (size_t i = 0; i < kSamples; ++i) subPcm.push_back(sub[i]);
+            const size_t cap = 8000 * 10;  // 10 s backlog
+            if (subPcm.size() > cap)
+                subPcm.erase(subPcm.begin(), subPcm.begin() + long(subPcm.size() - cap));
+        }
 
         const auto now = std::chrono::steady_clock::now();
         if (!havePayload || now - lastPayload > std::chrono::seconds(2))
@@ -243,6 +268,10 @@ int ysf_start(YsfCore* c, const char* host, int port) {
     c->packets = 0;
     c->frames = 0;
     c->overs = 0;
+    {
+        std::lock_guard<std::mutex> lk(c->subMutex);
+        c->subPcm.clear();
+    }
     c->havePayload = false;
     c->pendingOver = true;
     c->overSource.clear();
@@ -297,6 +326,26 @@ int ysf_is_running(YsfCore* c) { return c && c->running ? 1 : 0; }
 int ysf_get_packets(YsfCore* c) { return c ? c->packets.load() : 0; }
 int ysf_get_frames(YsfCore* c) { return c ? c->frames.load() : 0; }
 int ysf_get_overs(YsfCore* c) { return c ? c->overs.load() : 0; }
+
+void ysf_set_subtitle_capture(YsfCore* c, int enabled) {
+    if (!c) return;
+    c->subCapture = enabled != 0;
+    if (!enabled) {
+        std::lock_guard<std::mutex> lk(c->subMutex);
+        c->subPcm.clear();
+    }
+}
+
+int ysf_read_subtitle_pcm(YsfCore* c, int16_t* out, int max) {
+    if (!c || !out || max <= 0) return 0;
+    std::lock_guard<std::mutex> lk(c->subMutex);
+    int n = 0;
+    while (n < max && !c->subPcm.empty()) {
+        out[n++] = c->subPcm.front();
+        c->subPcm.pop_front();
+    }
+    return n;
+}
 int ysf_get_dgid(YsfCore* c) { return c ? c->dgid.load() : -1; }
 
 static void copyOut(const std::string& s, char* buf, int n) {

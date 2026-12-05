@@ -56,6 +56,10 @@ the YSF one, and this file for the condensed summary.
 - Calm activity cue: the status icon pulses by reverse-video inversion while
   datagrams arrive, and the menu shows a fixed-width receiving/idle line;
   datagram/frame totals are in the icon tooltip.
+- **Subtitles**: optional live captions in a click-through strip centred below
+  the menu bar. A locally run sherpa-onnx streaming model (Japanese/English)
+  consumes the decoded 8 kHz PCM on the CPU; `make subtitles-model` downloads
+  the ~340 MB model once. ASR accuracy on radio audio is best-effort.
 - **Data & Log**: read-only view of a YSF/Pa7lim reflector's data rooms — the
   text-message tail and the picture gallery published by the dashboard. It
   polls `/api/messages.json` and scrapes `/pictures.php`; nothing is sent and
@@ -149,12 +153,15 @@ app/                 the macOS app
   Settings.swift       local preferences (callsign, gain, access code, target)
   Peanut.swift         Peanut master/room directory (no session yet)
   Favorites.swift      saved reflector+room pairs (favorites.json)
+  Subtitles.swift      caption panel
+  subtitles_asr.{h,cpp} sherpa-onnx streaming ASR + PCM tap
   Directory.swift      YSF reflector directory, room lists, "heard" markers
   bridge.h, Info.plist
 tools/
   ysf_rx.cpp           CLI: gen / rx / selftest / loopback / connect / play
   ysf_dn.{h,cpp}       YSF V/D payload layer (FICH, VCH, DCH)
   wiresx_codec.py      WIRES-X blob decoders + topology snapshot
+  fetch_subtitle_model.sh  downloads the sherpa-onnx subtitle model
   *_selftest.sh        reproducible tests (see §6)
 third_party/ysf/       vendored convolution, Golay, CRC, FICH (GPL-2.0+)
 stringsx_glass.png     icon artwork (Makefile builds AppIcon.icns)
@@ -166,9 +173,10 @@ artifacts/             ignored: vendor builds, captures, snapshots
 ## 5. Build and run
 
 ```sh
-make          # builds StringsX.app (clones/builds mbevocoder on first run)
-make run      # opens the app
-make cli      # builds ./ysf_rx
+make                 # builds StringsX.app (fetches mbevocoder/sherpa deps)
+make run             # opens the app
+make cli             # builds ./ysf_rx
+make subtitles-model # downloads the ~340 MB sherpa-onnx subtitle model
 ```
 
 Requirements: macOS with Command Line Tools, CMake, `git`. SwiftUI macros are
