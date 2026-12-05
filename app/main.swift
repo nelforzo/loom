@@ -342,6 +342,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return RoomRef(id: current, name: "DG-ID \(value)", description: "")
         case .name(let value):
             return RoomRef(id: current, name: value, description: "")
+        case .defaultRoom:
+            return RoomRef(id: current, name: "Default room",
+                           description: "The reflector's default room")
         }
     }
 
@@ -357,6 +360,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func connectFavorite(_ newTarget: NetworkTarget, _ room: RoomRef) {
         if running, self.target == newTarget {
+            if case .defaultRoom = room.id {
+                // Returning to the default room means reconnecting without a
+                // DG-ID announcement.
+                settings.setRoomID(room.id, for: newTarget)
+                start(target: newTarget)
+                return
+            }
             settings.setRoomID(room.id, for: newTarget)
             session?.setRoom(room)
             statusItem.menu?.update()

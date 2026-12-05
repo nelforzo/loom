@@ -23,6 +23,9 @@ struct Favorite: Codable, Equatable {
         case .name(let value):
             roomKind = "name"
             roomValue = value
+        case .defaultRoom:
+            roomKind = "default"
+            roomValue = ""
         }
         roomName = room.name
         description = room.description
@@ -36,7 +39,11 @@ struct Favorite: Codable, Equatable {
     }
 
     var roomID: RoomID {
-        roomKind == "dgid" ? .dgid(Int(roomValue) ?? 0) : .name(roomValue)
+        switch roomKind {
+        case "dgid": return .dgid(Int(roomValue) ?? 0)
+        case "default": return .defaultRoom
+        default: return .name(roomValue)
+        }
     }
 
     var room: RoomRef {

@@ -43,11 +43,14 @@ enum NetworkTarget: Equatable {
 enum RoomID: Equatable {
     case dgid(Int)
     case name(String)
+    /// The reflector's own default room, before/without a room announcement.
+    case defaultRoom
 
     var key: String {
         switch self {
         case .dgid(let value): return "dgid:\(value)"
         case .name(let value): return "name:\(value)"
+        case .defaultRoom: return "default"
         }
     }
 }
@@ -67,6 +70,7 @@ struct RoomRef: Equatable {
         switch id {
         case .dgid(let value): return "\(value)  \(name)"
         case .name: return name
+        case .defaultRoom: return "Default room"
         }
     }
 }
@@ -179,6 +183,9 @@ final class YsfSession: Session {
         // Before a room is announced, the last heard DG-ID still identifies
         // the room the reflector is relaying to this session.
         let heard = Int(ysf_get_dgid(core))
-        return heard >= 0 ? .dgid(heard) : nil
+        if heard >= 0 { return .dgid(heard) }
+        // Nothing heard yet: the session is in the reflector's default room,
+        // which is still meaningful (and favoritable).
+        return .defaultRoom
     }
 }

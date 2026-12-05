@@ -80,6 +80,7 @@ final class Settings {
         switch id {
         case .dgid(let value): defaults.set(value, forKey: roomKey(for: target))
         case .name(let value): defaults.set(value, forKey: roomKey(for: target))
+        case .defaultRoom: defaults.removeObject(forKey: roomKey(for: target))
         }
     }
 }

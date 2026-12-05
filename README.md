@@ -46,6 +46,8 @@ the YSF one, and this file for the condensed summary.
   Room or the main **Favorites** menu; favorites sort first and are marked
   there. That menu also lists saved reflector+room pairs for one-click connect
   and opens the Reflectors window's **Favorites** tab for management/removal.
+  The reflector's **default room** can be starred even before a DG-ID is known
+  or when no room list is available.
 - Calm activity cue: the status icon pulses by reverse-video inversion while
   datagrams arrive, and the menu shows a fixed-width receiving/idle line;
   datagram/frame totals are in the icon tooltip.
