@@ -645,6 +645,7 @@ extension AppDelegate: NSMenuDelegate {
         favoritesItem.submenu = favoritesMenu
         menu.addItem(favoritesItem)
 
+        menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Data & Log", action: #selector(openData),
                                 keyEquivalent: ""))
         let callItem = NSMenuItem(title: "Callsign: \(callsign.isEmpty ? "—" : callsign)",
