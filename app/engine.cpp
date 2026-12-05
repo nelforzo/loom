@@ -54,27 +54,33 @@ const Decoder::Info& Decoder::lastInfo() const { return impl_->info; }
 // --------------------------------------------------------------------------
 // Jitter
 // --------------------------------------------------------------------------
+// The sequence is 7 bits (YSFD carries (count & 0x7f) << 1), so distance must
+// be measured modulo 128: an 8-bit signed difference misreads the wrap.
+static inline unsigned ahead(uint8_t a, uint8_t b) { return unsigned((a - b) & 0x7f); }
+
 void Jitter::push(uint8_t seq, const uint8_t* payload, const Deliver& deliver,
                   const Silence& silence) {
     if (!started_) {
         started_ = true;
         highest_ = start_ = seq;
-        next_ = uint8_t(seq - delay_);  // pre-roll slots are skipped, not silenced
+        next_ = uint8_t((seq - delay_) & 0x7f);  // pre-roll slots are skipped
     } else {
-        int8_t d = int8_t(seq - highest_);
-        if (d > 0)
-            highest_ = seq;
-        else if (d < -64)
-            return;  // late by more than half the sequence space
+        unsigned d = ahead(seq, highest_);
+        if (d == 0) {
+            // same counter value: a repeat, fall through to dedup below
+        } else if (d < 64) {
+            highest_ = seq;  // newer
+        }
     }
-    if (int8_t(seq - next_) < 0) return;  // already emitted
+    // Older than what we have already emitted?
+    if (ahead(seq, next_) > 63) return;
 
     bool known = false;
     for (auto& p : pending_) known = known || p.first == seq;
     if (!known) pending_.emplace_back(seq, std::vector<uint8_t>(payload, payload + kPayload));
 
-    const uint8_t target = uint8_t(highest_ - delay_);
-    while (int8_t(target - next_) >= 0) {
+    const uint8_t target = uint8_t((highest_ - delay_) & 0x7f);
+    while (ahead(target, next_) <= 63) {
         auto it = pending_.end();
         for (auto i = pending_.begin(); i != pending_.end(); ++i)
             if (i->first == next_) {
@@ -84,19 +90,22 @@ void Jitter::push(uint8_t seq, const uint8_t* payload, const Deliver& deliver,
         if (it != pending_.end()) {
             deliver(it->second.data());
             pending_.erase(it);
-        } else if (int8_t(next_ - start_) >= 0) {
+        } else if (ahead(next_, start_) <= 63) {
             for (int i = 0; i < kBlocks; ++i) silence();
         }
-        ++next_;
+        next_ = uint8_t((next_ + 1) & 0x7f);
     }
 }
 
 void Jitter::flush(const Deliver& deliver, const Silence&) {
-    std::sort(pending_.begin(), pending_.end(),
-              [](const auto& a, const auto& b) { return int8_t(a.first - b.first) < 0; });
+    // Order by distance from `next_` (works across the 7-bit wrap).
+    std::sort(pending_.begin(), pending_.end(), [this](const auto& a, const auto& b) {
+        return ahead(a.first, next_) < ahead(b.first, next_);
+    });
     for (auto& p : pending_) {
-        if (int8_t(p.first - next_) < 0) continue;
+        if (ahead(p.first, next_) > 63) continue;
         deliver(p.second.data());
+        next_ = uint8_t((p.first + 1) & 0x7f);
     }
     pending_.clear();
 }

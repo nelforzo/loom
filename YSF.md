@@ -245,6 +245,12 @@ plays live:
   stutter.
 - the jitter buffer is the same one the file path uses; Ctrl-C flushes pending
   frames, drains the queue and prints a summary.
+- the sequence is **7 bits** (`(count & 0x7f) << 1` on the wire), so the jitter
+  buffer measures distance modulo 128. An earlier version used a signed 8-bit
+  difference, which misread the wrap: a stream whose counter crossed 127 was
+  treated as "late" from then on and audio stopped until reconnect. Fixed and
+  verified with 639 datagrams over 64 s (four wraps) and with a stream starting
+  at counter 124.
 - callsign still comes only from `YSF_CALLSIGN`.
 
 Verified locally by replaying the real URF098 capture through the loopback
