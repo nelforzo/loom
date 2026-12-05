@@ -32,6 +32,7 @@ struct YsfCore {
     std::atomic<int> dgid{-1};
     std::atomic<int> pendingRoom{-1};
     std::atomic<int> room{-1};
+    std::atomic<float> gain{12.0f};
     uint8_t txSeq = 0;
 
     eng::Ring ring{8000 * 3};
@@ -87,6 +88,24 @@ struct YsfCore {
         }
         if (packets == 0) setStatus("listening");
         ++packets;
+        const float g = gain.load();
+        if (g != 1.0f) {
+            // Soft-knee limiter: linear up to 80% FS, then tanh compression, so
+            // a loud station at high gain distorts gently instead of clipping.
+            constexpr float kFull = 32767.0f;
+            constexpr float kKnee = 0.8f * kFull;
+            const size_t n = sizeof out / sizeof out[0];
+            for (size_t i = 0; i < n; ++i) {
+                float v = out[i] * g;
+                float a = std::fabs(v);
+                if (a > kKnee) {
+                    float over = (a - kKnee) / (kFull - kKnee);
+                    a = kKnee + (kFull - kKnee) * std::tanh(over);
+                    v = v < 0.0f ? -a : a;
+                }
+                out[i] = int16_t(v);
+            }
+        }
         emit(out, sizeof out / sizeof out[0]);
         frames += eng::kBlocks;
     }
@@ -227,6 +246,15 @@ void ysf_set_room(YsfCore* c, int dgid) {
 }
 
 int ysf_get_room(YsfCore* c) { return c ? c->room.load() : -1; }
+
+void ysf_set_gain(YsfCore* c, float g) {
+    if (!c) return;
+    if (g < 0.25f) g = 0.25f;
+    if (g > 32.0f) g = 32.0f;
+    c->gain = g;
+}
+
+float ysf_get_gain(YsfCore* c) { return c ? c->gain.load() : 1.0f; }
 
 void ysf_set_delay(YsfCore* c, int datagrams) {
     if (!c) return;

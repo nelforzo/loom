@@ -243,6 +243,10 @@ plays live:
 - a 3-second ring buffer between the decoder and the audio callback; the
   callback fills with silence on underrun, so a gap is a quiet gap, not a
   stutter.
+- **output gain**, default 12×, adjustable 1×–32× from the menu. The decoder's
+  level is calibrated to the AMBE-3000R, which is quiet on desktop speakers; a
+  soft-knee limiter (linear to 80 % FS, tanh above) keeps high gain from
+  clipping. CLI: `play --gain X`.
 - the jitter buffer is the same one the file path uses; Ctrl-C flushes pending
   frames, drains the queue and prints a summary.
 - the sequence is **7 bits** (`(count & 0x7f) << 1` on the wire), so the jitter

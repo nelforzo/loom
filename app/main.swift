@@ -13,6 +13,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var rooms: [Room] = []
     private var roomsFor: String?
     private var roomsLoading = false
+    private var gain: Double {
+        get {
+            let v = defaults.double(forKey: "gain")
+            return v > 0 ? v : 12.0
+        }
+        set { defaults.set(newValue, forKey: "gain") }
+    }
 
     private var defaults: UserDefaults { .standard }
 
@@ -93,6 +100,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let old = core { ysf_destroy(old) }
         core = ysf_create(call)
         ysf_set_delay(core, 3)
+        ysf_set_gain(core, Float(gain))
         notedKey = nil
         // Default room unless this reflector has a previously chosen one.
         if let saved = defaults.object(forKey: "room.\(h):\(p)") as? Int {
@@ -139,6 +147,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // Empty usually means a transient failure: allow a retry next time.
             self.roomsFor = list.isEmpty ? nil : wanted
         }
+    }
+
+    @objc private func selectGain(_ sender: NSMenuItem) {
+        guard let value = sender.representedObject as? Double else { return }
+        gain = value
+        if let core { ysf_set_gain(core, Float(value)) }
+        statusItem.menu?.update()
     }
 
     @objc private func selectRoom(_ sender: NSMenuItem) {
@@ -239,6 +254,20 @@ extension AppDelegate: NSMenuDelegate {
         menu.addItem(mute)
 
         if running {
+            let volumeMenu = NSMenu()
+            for level in [1.0, 2.0, 4.0, 8.0, 12.0, 16.0, 24.0, 32.0] {
+                let item = NSMenuItem(title: "\(Int(level))×", action: #selector(selectGain(_:)),
+                                      keyEquivalent: "")
+                item.target = self
+                item.representedObject = level
+                item.state = abs(gain - level) < 0.01 ? .on : .off
+                volumeMenu.addItem(item)
+            }
+            let volumeItem = NSMenuItem(title: "Volume: \(Int(gain))×", action: nil,
+                                        keyEquivalent: "")
+            volumeItem.submenu = volumeMenu
+            menu.addItem(volumeItem)
+
             ensureRooms()
             let current = Int(ysf_get_room(core))
             let roomMenu = NSMenu()

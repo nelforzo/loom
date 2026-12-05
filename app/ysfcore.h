@@ -18,6 +18,9 @@ void     ysf_set_delay(YsfCore*, int datagrams);
 /* Experimental: ask the reflector to put this session in a DG-ID room. */
 void     ysf_set_room(YsfCore*, int dgid);
 int      ysf_get_room(YsfCore*);
+/* Linear output gain (1.0 = decoder level). */
+void     ysf_set_gain(YsfCore*, float gain);
+float    ysf_get_gain(YsfCore*);
 
 int      ysf_is_running(YsfCore*);
 int      ysf_get_packets(YsfCore*);
