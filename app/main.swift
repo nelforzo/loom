@@ -10,6 +10,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var iconTimer: Timer?
     private var directory: DirectoryWindowController?
     private var dataWindow: DataWindowController?
+    private lazy var subtitlePanel = SubtitlePanel()
+    private var subtitlePreviewTimer: Timer?
     private var notedKey: String?
     private var lastLoggedSource = ""
     private var lastLoggedOver = 0
@@ -94,6 +96,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         session?.stop()
+        subtitlePanel.hidePanel()
     }
 
     private func icon(_ name: String) -> NSImage? {
@@ -441,6 +444,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         dataWindow?.show(host: host)
     }
 
+    @objc private func toggleSubtitles() {
+        settings.subtitlesEnabled.toggle()
+        subtitlePreviewTimer?.invalidate()
+        if settings.subtitlesEnabled {
+            subtitlePanel.show(text: "Subtitles enabled",
+                               on: statusItem.button?.window?.screen)
+            subtitlePreviewTimer = Timer.scheduledTimer(withTimeInterval: 2.5,
+                                                        repeats: false) { [weak self] _ in
+                self?.subtitlePanel.hidePanel()
+            }
+        } else {
+            subtitlePanel.hidePanel()
+        }
+        statusItem.menu?.update()
+    }
+
     @objc private func toggleMute() {
         muted.toggle()
         session?.setMuted(muted)
@@ -551,6 +570,11 @@ extension AppDelegate: NSMenuDelegate {
             volumeItem.submenu = volumeMenu
             menu.addItem(volumeItem)
         }
+
+        let subtitles = NSMenuItem(title: "Subtitles", action: #selector(toggleSubtitles),
+                                   keyEquivalent: "")
+        subtitles.state = settings.subtitlesEnabled ? .on : .off
+        menu.addItem(subtitles)
 
         menu.addItem(.separator())
 

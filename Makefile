@@ -36,7 +36,7 @@ $(ICON): stringsx_glass.png
 	@iconutil -c icns $(ICONSET) -o $@
 
 SWIFT_SRC := app/main.swift app/Directory.swift app/Data.swift app/Session.swift \
-             app/Settings.swift app/Peanut.swift app/Favorites.swift
+             app/Settings.swift app/Peanut.swift app/Favorites.swift app/Subtitles.swift
 
 $(BIN): $(CORE_OBJ) $(MBE) $(SWIFT_SRC) app/bridge.h app/Info.plist $(ICON)
 	@mkdir -p $(APP)/Contents/MacOS $(APP)/Contents/Resources

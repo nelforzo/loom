@@ -20,6 +20,11 @@ final class Settings {
         set { defaults.set(newValue, forKey: "peanut.accessCode") }
     }
 
+    var subtitlesEnabled: Bool {
+        get { defaults.bool(forKey: "subtitles.enabled") }
+        set { defaults.set(newValue, forKey: "subtitles.enabled") }
+    }
+
     var gain: Double {
         get {
             let value = defaults.double(forKey: "gain")
