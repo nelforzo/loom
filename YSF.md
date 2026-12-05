@@ -379,6 +379,13 @@ current one. Selecting a room sends **one** `YSFD` header frame (`FI=0`,
 `DT=2`, `FN=0`, `FT=6`) carrying the wanted DG-ID; nothing else is transmitted.
 This was verified on JapanLink: the announce moves the session.
 
+The Yaesu term for the value is **DG-ID**; the reflector/dashboard calls the
+resulting talk group a *room*. The submenu therefore also has **Enter DG-ID…**,
+which works with or without a fetched room list. With no DG-ID selected the
+session stays in the reflector's **default room** — that is not the same as
+explicitly requesting DG-ID 0. Favorites keep a room name when one is known
+and otherwise fall back to `DG-ID n`; the default is stored as `Default room`.
+
 - CLI: `ysf_rx play --host H --room 9`
 - The DG-ID lives in the low 7 bits of the fourth FICH byte — the same byte the
   reference implementation calls `SQ`. Writing "SQ" after the DG-ID silently

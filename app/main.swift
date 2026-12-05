@@ -376,6 +376,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         start(target: newTarget)
     }
 
+    @objc private func enterDGID() {
+        let alert = NSAlert()
+        alert.messageText = "Set DG-ID"
+        alert.informativeText = "Enter the reflector room's DG-ID "
+            + "(Yaesu DG-IDs are 00–99). Use 0 only if you really mean DG-ID 0."
+        alert.addButton(withTitle: "Set")
+        alert.addButton(withTitle: "Cancel")
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 120, height: 24))
+        if case .dgid(let value)? = session?.currentRoomID {
+            field.stringValue = String(value)
+        }
+        alert.accessoryView = field
+        alert.window.initialFirstResponder = field
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let text = field.stringValue.trimmingCharacters(in: .whitespaces)
+        guard let value = Int(text), (0...126).contains(value) else {
+            let error = NSAlert()
+            error.messageText = "Invalid DG-ID"
+            error.informativeText = "Enter a number from 0 to 126."
+            error.runModal()
+            return
+        }
+        let room = rooms.first(where: { $0.dgid == value })
+            ?? RoomRef(id: .dgid(value), name: "DG-ID \(value)",
+                       description: "Manually set DG-ID")
+        settings.setRoomID(.dgid(value), for: target)
+        session?.setRoom(room)
+        statusItem.menu?.update()
+    }
+
     @objc private func toggleFavoriteRoom(_ sender: NSMenuItem) {
         guard let room = sender.representedObject as? RoomRef else { return }
         FavoritesStore.shared.toggle(target: target, room: room)
@@ -536,8 +566,13 @@ extension AppDelegate: NSMenuDelegate {
             ensureRooms()
             let current = session?.currentRoomID
             let currentRoom = currentRoomRef()
+            let manual = NSMenuItem(title: "Enter DG-ID…",
+                                    action: #selector(enterDGID), keyEquivalent: "")
+            manual.target = self
+            roomMenu.addItem(manual)
+            roomMenu.addItem(.separator())
             if rooms.isEmpty {
-                let msg = roomsLoading ? "Loading rooms…" : "No room list for this reflector"
+                let msg = roomsLoading ? "Loading room list…" : "No room list published"
                 let placeholder = NSMenuItem(title: msg, action: nil, keyEquivalent: "")
                 placeholder.isEnabled = false
                 roomMenu.addItem(placeholder)
