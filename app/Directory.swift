@@ -289,7 +289,7 @@ final class FavoriteStarButton: NSButton {
 }
 
 final class DirectoryWindowController: NSObject, NSTableViewDataSource, NSTableViewDelegate,
-                                       NSTabViewDelegate {
+                                       NSTabViewDelegate, NSWindowDelegate {
     private let window: NSWindow
     private let table = NSTableView()
     private let favoritesTable = NSTableView()
@@ -303,6 +303,9 @@ final class DirectoryWindowController: NSObject, NSTableViewDataSource, NSTableV
     private var onConnect: ((Reflector) -> Void)?
     private var onConnectFavorite: ((NetworkTarget, RoomRef) -> Void)?
     private var preselect: String?
+    /// Unfavorited rows stay visible until the window closes, so a deletion
+    /// made by mistake can be undone with the empty-star button.
+    private var pendingRemovals = Set<String>()
 
     private var favoritesSelected: Bool {
         (tabView.selectedTabViewItem?.identifier as? String) == "favorites"
@@ -315,6 +318,7 @@ final class DirectoryWindowController: NSObject, NSTableViewDataSource, NSTableV
         window.title = "YSF Reflectors"
         window.isReleasedWhenClosed = false
         super.init()
+        window.delegate = self
 
         let content = NSView()
         window.contentView = content
@@ -544,7 +548,22 @@ final class DirectoryWindowController: NSObject, NSTableViewDataSource, NSTableV
         updateRoomPreview()
     }
 
-    @objc private func closeWindow() { window.orderOut(nil) }
+    @objc private func closeWindow() { window.close() }
+
+    func windowWillClose(_ notification: Notification) {
+        purgePendingRemovals()
+    }
+
+    private func purgePendingRemovals() {
+        guard !pendingRemovals.isEmpty else { return }
+        for key in pendingRemovals {
+            if let favorite = FavoritesStore.shared.items.first(where: { $0.key == key }) {
+                FavoritesStore.shared.remove(favorite)
+            }
+        }
+        pendingRemovals.removeAll()
+        reloadFavorites()
+    }
 
     func tableViewSelectionDidChange(_ notification: Notification) {
         updateRoomPreview()
@@ -555,21 +574,23 @@ final class DirectoryWindowController: NSObject, NSTableViewDataSource, NSTableV
             let row = favoritesTable.selectedRow
             guard row >= 0, row < favorites.count else { return }
             let favorite = favorites[row]
-            window.orderOut(nil)
+            window.close()
             onConnectFavorite?(favorite.target, favorite.room)
             return
         }
         let row = table.selectedRow
         guard row >= 0, row < shown.count else { return }
-        window.orderOut(nil)
+        window.close()
         onConnect?(shown[row])
     }
 
     @objc private func removeFavorite(_ sender: FavoriteStarButton) {
-        guard let favorite = favorites.first(where: { $0.key == sender.favoriteKey }) else {
-            return
+        guard favorites.contains(where: { $0.key == sender.favoriteKey }) else { return }
+        if pendingRemovals.contains(sender.favoriteKey) {
+            pendingRemovals.remove(sender.favoriteKey)
+        } else {
+            pendingRemovals.insert(sender.favoriteKey)
         }
-        FavoritesStore.shared.remove(favorite)
         reloadFavorites()
     }
 
@@ -583,24 +604,25 @@ final class DirectoryWindowController: NSObject, NSTableViewDataSource, NSTableV
         if tableView == favoritesTable {
             guard row < favorites.count else { return nil }
             let favorite = favorites[row]
+            let pending = pendingRemovals.contains(favorite.key)
             switch column.identifier.rawValue {
             case "Star":
                 let button = FavoriteStarButton()
                 button.favoriteKey = favorite.key
-                button.title = "★"
+                button.title = pending ? "☆" : "★"
                 button.isBordered = false
                 button.font = NSFont.systemFont(ofSize: 14, weight: .semibold)
                 button.target = self
                 button.action = #selector(removeFavorite(_:))
-                button.toolTip = "Remove from Favorites"
+                button.toolTip = pending ? "Restore favorite" : "Remove from Favorites"
                 return button
             case "Reflector":
-                return cell(favorite.reflectorText)
+                return cell(favorite.reflectorText, dim: pending)
             case "Room":
-                return cell(favorite.room.label)
+                return cell(favorite.room.label, dim: pending)
             default:
                 return cell(HeardStore.shared.relative("\(favorite.host):\(favorite.port)"),
-                            mono: true)
+                            mono: true, dim: pending)
             }
         }
 
@@ -616,11 +638,14 @@ final class DirectoryWindowController: NSObject, NSTableViewDataSource, NSTableV
         }
     }
 
-    private func cell(_ text: String, mono: Bool = false) -> NSTextField {
+    private func cell(_ text: String, mono: Bool = false, dim: Bool = false) -> NSTextField {
         let label = NSTextField(labelWithString: text)
         label.lineBreakMode = .byTruncatingTail
         if mono {
             label.font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+        }
+        if dim {
+            label.textColor = .secondaryLabelColor
         }
         return label
     }
