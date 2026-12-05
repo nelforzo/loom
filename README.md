@@ -1,0 +1,218 @@
+# stringsx
+
+Personal, non-commercial research and a receive-only macOS client for
+amateur-radio digital voice. Two tracks, in order:
+
+| Track | Status |
+|---|---|
+| **WIRES-X** (Yaesu) feasibility and client internals | **closed / archived** — documented, no account registered, no further findings to be published |
+| **YSF** (System Fusion) receive-only macOS client | **active** — working menu-bar app |
+
+Everything here is private research for personal use. No accounts are
+registered, no credentials are stored, and nothing is distributed.
+
+---
+
+## 1. Documents
+
+| File | What it is |
+|---|---|
+| `README.md` | this overview, protocol cheat-sheet and build/test guide |
+| `PROJECT.md` | the original WIRES-X project definition (kept for context) |
+| `RESEARCH.md` | phase 1 WIRES-X feasibility report — **public snapshot, closed** |
+| `RESEARCH-PHASE2.md` | WIRES-X client internals: config obfuscation, endpoints, wire framing, why the track stopped |
+| `YSF.md` | the YSF track: validation, protocol, app, rooms, decisions |
+| `third_party/ysf/README.md` | provenance of the vendored YSF helpers |
+
+Read `RESEARCH-PHASE2.md` §5 for the WIRES-X wire format, `YSF.md` §8–13 for
+the YSF one, and this file for the condensed summary.
+
+---
+
+## 2. What the app does today
+
+`StringsX.app` — a menu-bar receiver (`make run`):
+
+- Connect to a YSF reflector by host/port, or pick one from a searchable
+  directory (public Pi-Star/DVRef host file, cached locally).
+- Plays the room's voice through CoreAudio (8 kHz AMBE+2 → device).
+- **Room** submenu: each reflector's rooms by DG-ID (pa7lim style), remembered
+  per reflector; default room unless one was chosen before.
+- **Volume** 1×–32× with a soft-knee limiter (the decoder is calibrated to the
+  AMBE-3000R and is quiet on desktop speakers), **Mute**, status, source
+  callsign and DG-ID.
+- Receive-only by construction: the only packets sent are the 14-byte `YSFP`
+  connect/keepalive and, when a room is chosen, one `YSFD` header frame.
+
+No dock icon (`LSUIElement`); the bundle icon comes from `stringsx.jpg`.
+
+---
+
+## 3. Protocol cheat-sheet
+
+### 3.1 WIRES-X (closed track)
+
+Fetched over plain HTTP from three hard-coded Yaesu IPs; the blobs are
+obfuscated, not encrypted, and the keys ship in `WIRES_X.EXE`:
+
+- `UpdateInfoX_New.bin`: lines of `^<hex>` = `hexdecode(payload) XOR KEY1`
+  (key restarts per record) → `key=value` (ILS servers, relay URLs);
+  `~<chars>` records have no consumer in the client and are undecoded.
+- `CSC.bin`: one nibble per character; high nibble is an integrity copy of the
+  key, low nibble is data; two nibbles per byte. Content is a Shift_JIS place
+  database (countries, regions, Japanese cities), *not* server topology.
+- Relay discovery is unauthenticated plaintext HTTP: `GET
+  http://<relay>:10080/relay/get` → server time, then
+  `IPv4 / IPv6 / port / last-seen / metric`; ports 8300/8310/8320. No TLS.
+- UDP/TCP ports: 46100/46110/46112/46114/46120/46122/46130/46132/46160/49710,
+  local web 46190 (table at `.data 0x7C3910`).
+- Wire framing: `[u16 BE length][payload]`; payload starts with a `u16 BE`
+  message type (`0x0001`/`0x0011` = record list + `RAW` container, `"RR"` =
+  TLV identity prefix with fields A0 identity / B7 session id / BE connection,
+  `0x4350` = "PC" command). `RAW` = `"RAW"`, `u16 BE total frames length`,
+  `u8 count`, then `[u16 BE len][text frame]`.
+- **Blocked by identity**: node operation needs PDN/HRI hardware; the FT-70D
+  cannot provide it, and registering would expose personal data for no gain.
+  See `RESEARCH-PHASE2.md` §7.
+
+### 3.2 YSF (active track)
+
+Network, per datagram (UDP):
+
+```
+YSFP  connect/keepalive: "YSFP" + callsign left-justified, space padded to 10  (14 B)
+YSFD  voice/data:        "YSFD"
+                         +4   src callsign   (10)
+                         +14  second callsign slot (10)
+                         +24  destination    (10)
+                         +34  counter: (n & 0x7f) << 1
+                         +35  120-byte payload
+```
+
+Payload (V/D mode 2, which is what the reflectors send):
+
+```
+0..4    sync D4 71 C9 63 4D
+5..29   FICH: Viterbi(2,1,5) + Golay(24,12) + CCITT-16
+30..119 five 144-bit sections:
+          0..39    40-bit DCH prefix (callsign in frames 0 and 1)
+          40..143  104-bit VCH: 26/4 de-interleave, 13-byte whitening,
+                   12 + 12 + 3 + 22 bits -> 49 AMBE+2 parameter bits
+```
+
+- AMBE+2 at 2450 bps, 8 kHz, 160 samples (20 ms) per frame, five per datagram.
+- FICH DT values: `0x00` VD mode 1, `0x01` data, `0x02` VD mode 2, `0x03` VW.
+  The client decodes **0 and 2**; `0x01` (messages/pictures) is not handled.
+- **DG-ID is the low 7 bits of FICH byte 3** — the same byte the reference
+  implementation calls `SQ`. Rooms are DG-ID keyed (`/api/rooms.json`).
+- Room membership is server state on pa7lim reflectors; sending one `YSFD`
+  header frame with the wanted DG-ID moves the session (verified on JapanLink).
+- The counter is 7-bit: jitter ordering must be modulo 128.
+- Software decoding applies **no permutation** before mbelib (confirmed in the
+  reference `process_2450`).
+
+---
+
+## 4. Repository layout
+
+```
+app/                 the macOS app
+  engine.{h,cpp}       shared engine: AMBE decode, jitter, ring, CoreAudio
+  ysfcore.{h,cpp}      C API + worker thread used by the app and the CLI
+  main.swift           AppKit menu bar, menu, room/volume pickers
+  Directory.swift      reflector directory, room lists, "heard" markers
+  bridge.h, Info.plist
+tools/
+  ysf_rx.cpp           CLI: gen / rx / selftest / loopback / connect / play
+  ysf_dn.{h,cpp}       YSF V/D payload layer (FICH, VCH, DCH)
+  wiresx_codec.py      WIRES-X blob decoders + topology snapshot
+  *_selftest.sh        reproducible tests (see §6)
+third_party/ysf/       vendored convolution, Golay, CRC, FICH (GPL-2.0+)
+stringsx.jpg           icon artwork (Makefile builds AppIcon.icns)
+artifacts/             ignored: vendor builds, captures, snapshots
+```
+
+---
+
+## 5. Build and run
+
+```sh
+make          # builds StringsX.app (clones/builds mbevocoder on first run)
+make run      # opens the app
+make cli      # builds ./ysf_rx
+```
+
+Requirements: macOS with Command Line Tools, CMake, `git`. SwiftUI macros are
+**not** available without Xcode, which is why the app is AppKit.
+
+CLI examples:
+
+```sh
+YSF_CALLSIGN=JA1ABC ./ysf_rx play --host 133.125.58.227          # live audio
+YSF_CALLSIGN=JA1ABC ./ysf_rx play --host 153.127.50.48 --room 9  # DG-ID room
+./ysf_rx rx capture.ysfd out.wav                                 # decode a file
+./ysf_rx gen in.wav out.ysfd                                     # build a test stream
+```
+
+---
+
+## 6. Validation and tests
+
+| Script | Checks |
+|---|---|
+| `tools/ysf_selftest.sh` | speech → AMBE+2/IMBE → decode, envelope correlation |
+| `tools/ysf_dn_selftest.sh` | FICH and 5×49 AMBE bits round-trip, 0 bit errors |
+| `tools/ysf_rx_selftest.sh` | clean / reordered+duplicate / loss, correlation |
+| `tools/ysf_capture_selftest.sh` | live capture path against a loopback reflector |
+
+Last measured: envelope correlation **0.9448** (clean and reordered+duplicate,
+identical), AMBE round-trip 0 errors, real capture from URF098 decoded as
+`source: JF1KQI`, RMS 207/peak 1629 before gain, speech confirmed by ear
+(Japanese male voice).
+
+`tools/wiresx_codec.py snapshot` records the public WIRES-X topology for
+diffing (no account, no writes).
+
+---
+
+## 7. Privacy and security rules
+
+- The callsign is **never** in the repository, the binary or the docs. The CLI
+  reads `YSF_CALLSIGN` from the environment; the app keeps it in `UserDefaults`.
+  Both refuse to connect without one.
+- Nothing is transmitted except the `YSFP` keepalive and, when a room is
+  chosen, one `YSFD` header frame. No voice is ever sent.
+- Reflector traffic is public by nature; treat it as such.
+- WIRES-X research used only the documents the official client itself fetches;
+  no node was joined and no account exists.
+
+---
+
+## 8. Licensing
+
+- App and tools: this project, local use only.
+- `mbevocoder` (AMBE+2/IMBE codec): **GPL-3.0-or-later**, built from source into
+  `artifacts/vendor`. Linking it means any *distributed* build must be GPL.
+- `third_party/ysf` helpers: **GPL-2.0-or-later**, vendored verbatim from a
+  local DroidStar checkout; the DG-ID accessor was added from
+  `g4klx/YSFClients` (same licence) and is marked in the source.
+- AMBE+2 patent position still applies to distribution, not to private use.
+
+---
+
+## 9. Known limitations / where to pick up
+
+1. **Data rooms** (`MESSAGES`, `PICTURES`, `JAPAN-DATA`) are not supported:
+   they use `DT=1` frames. Read-only integration is easy — the reflector
+   publishes `/api/messages.json` and `/pictures.php` — sending needs the
+   data-frame format (no public client implements it).
+2. **VW (IMBE, DT=3)** decoding is not wired in, although mbevocoder supports
+   it (`MBE_LAYOUT_YSF_VW`).
+3. **VD mode 1** (`DT=0`) decodes, but its DCH is untested; mode 2 is what the
+   network actually uses.
+4. **Room list source** is the Pi-Star mirror of DVRef; it lists some networks
+   by IP, and the app maps the known pa7lim ones to their dashboard hostnames
+   (`Directory.swift`, `dashboardHosts`). New networks may need an entry.
+5. **No AGC**: volume is a fixed gain plus a limiter, so station levels vary.
+6. Network behaviour is documented from static analysis and a handful of live
+   sessions; nothing is covered by an automated integration test.
