@@ -284,17 +284,29 @@ final class DirectoryStore {
     }
 }
 
+final class FavoriteStarButton: NSButton {
+    var favoriteKey = ""
+}
+
 final class DirectoryWindowController: NSObject, NSTableViewDataSource, NSTableViewDelegate {
     private let window: NSWindow
     private let table = NSTableView()
+    private let favoritesTable = NSTableView()
+    private let modeControl = NSSegmentedControl(labels: ["Reflectors", "Favorites"],
+                                                 trackingMode: .selectOne,
+                                                 target: nil, action: nil)
     private let search = NSSearchField()
     private let roomsLabel = NSTextField(wrappingLabelWithString: "")
+    private var reflectorsScroll: NSScrollView!
+    private var favoritesScroll: NSScrollView!
     private var shown: [Reflector] = []
+    private var favorites: [Favorite] = []
     private var onConnect: ((Reflector) -> Void)?
+    private var onConnectFavorite: ((NetworkTarget, RoomRef) -> Void)?
     private var preselect: String?
 
     override init() {
-        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 420),
+        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 660, height: 460),
                           styleMask: [.titled, .closable, .resizable],
                           backing: .buffered, defer: false)
         window.title = "YSF Reflectors"
@@ -304,13 +316,19 @@ final class DirectoryWindowController: NSObject, NSTableViewDataSource, NSTableV
         let content = NSView()
         window.contentView = content
 
-        search.placeholderString = "Search name, host or id"
+        modeControl.selectedSegment = 0
+        modeControl.target = self
+        modeControl.action = #selector(modeChanged)
+        modeControl.translatesAutoresizingMaskIntoConstraints = false
+        content.addSubview(modeControl)
+
+        search.placeholderString = "Search name, host, id or room"
         search.target = self
         search.action = #selector(filterChanged)
         search.translatesAutoresizingMaskIntoConstraints = false
         content.addSubview(search)
 
-        for (title, width) in [("Reflector", 230.0), ("Host", 200.0), ("Heard", 90.0)] {
+        for (title, width) in [("Reflector", 250.0), ("Host", 230.0), ("Heard", 90.0)] {
             let col = NSTableColumn(identifier: .init(title))
             col.title = title
             col.width = width
@@ -322,11 +340,34 @@ final class DirectoryWindowController: NSObject, NSTableViewDataSource, NSTableV
         table.doubleAction = #selector(connectSelected)
         table.usesAlternatingRowBackgroundColors = true
 
-        let scroll = NSScrollView()
-        scroll.documentView = table
-        scroll.hasVerticalScroller = true
-        scroll.translatesAutoresizingMaskIntoConstraints = false
-        content.addSubview(scroll)
+        reflectorsScroll = NSScrollView()
+        reflectorsScroll.documentView = table
+        reflectorsScroll.hasVerticalScroller = true
+        reflectorsScroll.translatesAutoresizingMaskIntoConstraints = false
+        content.addSubview(reflectorsScroll)
+
+        let star = NSTableColumn(identifier: .init("Star"))
+        star.title = ""
+        star.width = 34
+        favoritesTable.addTableColumn(star)
+        for (title, width) in [("Reflector", 230.0), ("Room", 220.0), ("Heard", 90.0)] {
+            let col = NSTableColumn(identifier: .init(title))
+            col.title = title
+            col.width = width
+            favoritesTable.addTableColumn(col)
+        }
+        favoritesTable.dataSource = self
+        favoritesTable.delegate = self
+        favoritesTable.target = self
+        favoritesTable.doubleAction = #selector(connectSelected)
+        favoritesTable.usesAlternatingRowBackgroundColors = true
+
+        favoritesScroll = NSScrollView()
+        favoritesScroll.documentView = favoritesTable
+        favoritesScroll.hasVerticalScroller = true
+        favoritesScroll.translatesAutoresizingMaskIntoConstraints = false
+        favoritesScroll.isHidden = true
+        content.addSubview(favoritesScroll)
 
         let connect = NSButton(title: "Connect", target: self, action: #selector(connectSelected))
         connect.keyEquivalent = "\r"
@@ -346,14 +387,22 @@ final class DirectoryWindowController: NSObject, NSTableViewDataSource, NSTableV
         content.addSubview(buttons)
 
         NSLayoutConstraint.activate([
-            search.topAnchor.constraint(equalTo: content.topAnchor, constant: 10),
+            modeControl.topAnchor.constraint(equalTo: content.topAnchor, constant: 8),
+            modeControl.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 10),
+
+            search.topAnchor.constraint(equalTo: modeControl.bottomAnchor, constant: 8),
             search.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 10),
             search.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -10),
 
-            scroll.topAnchor.constraint(equalTo: search.bottomAnchor, constant: 8),
-            scroll.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 10),
-            scroll.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -10),
-            scroll.bottomAnchor.constraint(equalTo: roomsLabel.topAnchor, constant: -6),
+            reflectorsScroll.topAnchor.constraint(equalTo: search.bottomAnchor, constant: 8),
+            reflectorsScroll.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 10),
+            reflectorsScroll.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -10),
+            reflectorsScroll.bottomAnchor.constraint(equalTo: roomsLabel.topAnchor, constant: -6),
+
+            favoritesScroll.topAnchor.constraint(equalTo: search.bottomAnchor, constant: 8),
+            favoritesScroll.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 10),
+            favoritesScroll.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -10),
+            favoritesScroll.bottomAnchor.constraint(equalTo: roomsLabel.topAnchor, constant: -6),
 
             roomsLabel.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12),
             roomsLabel.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12),
@@ -365,15 +414,34 @@ final class DirectoryWindowController: NSObject, NSTableViewDataSource, NSTableV
         ])
 
         load()
+        reloadFavorites()
     }
 
-    func show(preselect key: String?, onConnect: @escaping (Reflector) -> Void) {
+    func show(preselect key: String?,
+              onConnect: @escaping (Reflector) -> Void,
+              onConnectFavorite: @escaping (NetworkTarget, RoomRef) -> Void) {
         self.onConnect = onConnect
+        self.onConnectFavorite = onConnectFavorite
         self.preselect = key
         window.center()
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         load()
+        reloadFavorites()
+    }
+
+    func reloadFavorites() {
+        applyFavoriteFilter()
+        favoritesTable.reloadData()
+        if modeControl.selectedSegment == 1 { updateRoomPreview() }
+    }
+
+    private func applyFavoriteFilter() {
+        let q = search.stringValue.trimmingCharacters(in: .whitespaces).lowercased()
+        favorites = FavoritesStore.shared.items.filter { f in
+            q.isEmpty || f.reflectorText.lowercased().contains(q)
+                || f.room.name.lowercased().contains(q) || f.host.lowercased().contains(q)
+        }
     }
 
     private func load() {
@@ -384,6 +452,57 @@ final class DirectoryWindowController: NSObject, NSTableViewDataSource, NSTableV
 
     @objc private func refresh() {
         DirectoryStore.shared.load(changed: { [weak self] in self?.filterChanged() }, force: true)
+        reloadFavorites()
+    }
+
+    @objc private func modeChanged() {
+        let favoritesMode = modeControl.selectedSegment == 1
+        reflectorsScroll.isHidden = favoritesMode
+        favoritesScroll.isHidden = !favoritesMode
+        roomsLabel.toolTip = nil
+        updateRoomPreview()
+    }
+
+    private func updateRoomPreview() {
+        if modeControl.selectedSegment == 1 {
+            let row = favoritesTable.selectedRow
+            guard row >= 0, row < favorites.count else {
+                roomsLabel.stringValue = "Saved rooms: double-click to connect and join."
+                roomsLabel.toolTip = nil
+                return
+            }
+            let favorite = favorites[row]
+            roomsLabel.stringValue = "\(favorite.reflectorText) — \(favorite.room.name)"
+            roomsLabel.toolTip = favorite.room.description
+            return
+        }
+
+        let row = table.selectedRow
+        guard row >= 0, row < shown.count else {
+            roomsLabel.stringValue = ""
+            roomsLabel.toolTip = nil
+            return
+        }
+        let reflector = shown[row]
+        roomsLabel.stringValue = "Rooms: …"
+        DirectoryStore.shared.loadRooms(host: reflector.host) { [weak self] rooms in
+            guard let self else { return }
+            guard self.modeControl.selectedSegment == 0,
+                  self.table.selectedRow == row else { return }
+            guard !rooms.isEmpty else {
+                self.roomsLabel.stringValue = "Rooms: none published at \(reflector.host)"
+                self.roomsLabel.toolTip = nil
+                return
+            }
+            let target = NetworkTarget.ysf(host: reflector.host, port: reflector.port)
+            let list = rooms.map { r -> String in
+                FavoritesStore.shared.isFavorite(target: target, room: r)
+                    ? "★ \(r.label)" : r.label
+            }.joined(separator: " · ")
+            self.roomsLabel.stringValue = "Rooms (\(rooms.count)): " + list
+            self.roomsLabel.toolTip = rooms.map { "\($0.label)\t\($0.description)" }
+                .joined(separator: "\n")
+        }
     }
 
     @objc private func filterChanged() {
@@ -393,60 +512,93 @@ final class DirectoryWindowController: NSObject, NSTableViewDataSource, NSTableV
                 || r.id.contains(q) || r.note.lowercased().contains(q)
         }
         table.reloadData()
+        applyFavoriteFilter()
+        favoritesTable.reloadData()
         if let key = preselect, let idx = shown.firstIndex(where: { $0.key == key }) {
             preselect = nil
             table.selectRowIndexes(IndexSet(integer: idx), byExtendingSelection: false)
         }
+        updateRoomPreview()
     }
 
     @objc private func closeWindow() { window.orderOut(nil) }
 
     func tableViewSelectionDidChange(_ notification: Notification) {
-        let row = table.selectedRow
-        guard row >= 0, row < shown.count else {
-            roomsLabel.stringValue = ""
-            return
-        }
-        let reflector = shown[row]
-        roomsLabel.stringValue = "Rooms: …"
-        DirectoryStore.shared.loadRooms(host: reflector.host) { [weak self] rooms in
-            guard let self else { return }
-            guard !rooms.isEmpty else {
-                self.roomsLabel.stringValue =
-                    "Rooms: none published at \(reflector.host)"
-                return
-            }
-            let list = rooms.map { $0.label }.joined(separator: " · ")
-            self.roomsLabel.stringValue = "Rooms (\(rooms.count)): " + list
-            self.roomsLabel.toolTip = rooms.map { "\($0.label)\t\($0.description)" }
-                .joined(separator: "\n")
-        }
+        updateRoomPreview()
     }
 
     @objc private func connectSelected() {
+        if modeControl.selectedSegment == 1 {
+            let row = favoritesTable.selectedRow
+            guard row >= 0, row < favorites.count else { return }
+            let favorite = favorites[row]
+            window.orderOut(nil)
+            onConnectFavorite?(favorite.target, favorite.room)
+            return
+        }
         let row = table.selectedRow
         guard row >= 0, row < shown.count else { return }
         window.orderOut(nil)
         onConnect?(shown[row])
     }
 
-    func numberOfRows(in tableView: NSTableView) -> Int { shown.count }
+    @objc private func removeFavorite(_ sender: FavoriteStarButton) {
+        guard let favorite = favorites.first(where: { $0.key == sender.favoriteKey }) else {
+            return
+        }
+        FavoritesStore.shared.remove(favorite)
+        reloadFavorites()
+    }
+
+    func numberOfRows(in tableView: NSTableView) -> Int {
+        tableView == favoritesTable ? favorites.count : shown.count
+    }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?,
                    row: Int) -> NSView? {
-        guard row < shown.count, let column = tableColumn else { return nil }
+        guard let column = tableColumn else { return nil }
+        if tableView == favoritesTable {
+            guard row < favorites.count else { return nil }
+            let favorite = favorites[row]
+            switch column.identifier.rawValue {
+            case "Star":
+                let button = FavoriteStarButton()
+                button.favoriteKey = favorite.key
+                button.title = "★"
+                button.isBordered = false
+                button.font = NSFont.systemFont(ofSize: 14, weight: .semibold)
+                button.target = self
+                button.action = #selector(removeFavorite(_:))
+                button.toolTip = "Remove from Favorites"
+                return button
+            case "Reflector":
+                return cell(favorite.reflectorText)
+            case "Room":
+                return cell(favorite.room.label)
+            default:
+                return cell(HeardStore.shared.relative("\(favorite.host):\(favorite.port)"),
+                            mono: true)
+            }
+        }
+
+        guard row < shown.count else { return nil }
         let r = shown[row]
-        let text: String
         switch column.identifier.rawValue {
-        case "Host": text = "\(r.host):\(r.port)"
-        case "Heard": text = HeardStore.shared.relative(r.key)
-        default: text = r.label
+        case "Host":
+            return cell("\(r.host):\(r.port)", mono: true)
+        case "Heard":
+            return cell(HeardStore.shared.relative(r.key))
+        default:
+            return cell(r.label)
         }
-        let cell = NSTextField(labelWithString: text)
-        cell.lineBreakMode = .byTruncatingTail
-        if column.identifier.rawValue == "Host" {
-            cell.font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+    }
+
+    private func cell(_ text: String, mono: Bool = false) -> NSTextField {
+        let label = NSTextField(labelWithString: text)
+        label.lineBreakMode = .byTruncatingTail
+        if mono {
+            label.font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
         }
-        return cell
+        return label
     }
 }

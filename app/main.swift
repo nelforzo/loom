@@ -42,6 +42,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
+        // Alerts otherwise use whatever icon LaunchServices has cached; load
+        // the current bundle icon explicitly.
+        if let url = Bundle.main.url(forResource: "AppIcon", withExtension: "icns"),
+           let appIcon = NSImage(contentsOf: url) {
+            NSApp.applicationIconImage = appIcon
+        }
 
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         statusItem.button?.image = icon("antenna.radiowaves.left.and.right.slash")
@@ -308,17 +314,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func openDirectory() {
         if directory == nil { directory = DirectoryWindowController() }
-        directory?.show(preselect: "\(host):\(port)") { [weak self] reflector in
-            guard let self else { return }
-            // Pressing Connect for the reflector we are already on would open a
-            // second session on the server while the first one times out.
-            if case .ysf(let h, let p) = self.target, self.running,
-               h == reflector.host, p == reflector.port {
-                return
-            }
-            self.target = .ysf(host: reflector.host, port: reflector.port)
-            self.start(target: self.target)
+        directory?.show(
+            preselect: "\(host):\(port)",
+            onConnect: { [weak self] reflector in
+                guard let self else { return }
+                // Pressing Connect for the reflector we are already on would open
+                // a second session on the server while the first one times out.
+                if case .ysf(let h, let p) = self.target, self.running,
+                   h == reflector.host, p == reflector.port {
+                    return
+                }
+                self.target = .ysf(host: reflector.host, port: reflector.port)
+                self.start(target: self.target)
+            },
+            onConnectFavorite: { [weak self] target, room in
+                self?.connectFavorite(target, room)
+            })
+    }
+
+    private func connectFavorite(_ newTarget: NetworkTarget, _ room: RoomRef) {
+        if running, self.target == newTarget {
+            settings.setRoomID(room.id, for: newTarget)
+            session?.setRoom(room)
+            statusItem.menu?.update()
+            return
         }
+        settings.setRoomID(room.id, for: newTarget)
+        start(target: newTarget)
+    }
+
+    @objc private func toggleFavoriteRoom(_ sender: NSMenuItem) {
+        guard let room = sender.representedObject as? RoomRef else { return }
+        FavoritesStore.shared.toggle(target: target, room: room)
+        directory?.reloadFavorites()
+        statusItem.menu?.update()
     }
 
     @objc private func openData() {
@@ -332,7 +361,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func editCallsign() {
-        prompt(title: "Callsign", message: "Your station callsign (kept in local preferences).",
+        prompt(title: "Callsign",
+               message: "Stored only in local preferences on this Mac; never uploaded.",
                current: callsign) { self.callsign = $0 }
     }
 
@@ -348,8 +378,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func editAccessCode() {
         prompt(title: "Peanut Access Code",
-               message: "Stored locally. The Peanut protocol sends it in cleartext; "
-                      + "treat it as a weak identifier, not a password.",
+               message: "Stored only in local preferences on this Mac; never uploaded. "
+                      + "The Peanut protocol sends it in cleartext, so treat it as a "
+                      + "weak identifier, not a password.",
                current: settings.accessCode) { self.settings.accessCode = $0 }
     }
 
@@ -471,14 +502,38 @@ extension AppDelegate: NSMenuDelegate {
         } else {
             ensureRooms()
             let current = session?.currentRoomID
+            var currentRoom = rooms.first(where: { $0.id == current })
+            if currentRoom == nil, case .dgid(let value)? = current {
+                currentRoom = RoomRef(id: .dgid(value), name: "DG-ID \(value)",
+                                      description: "")
+            }
+            if let room = currentRoom {
+                let fav = FavoritesStore.shared.isFavorite(target: target, room: room)
+                let title = fav ? "★ Remove \(room.name) from Favorites"
+                                : "☆ Add \(room.name) to Favorites"
+                let toggle = NSMenuItem(title: title, action: #selector(toggleFavoriteRoom(_:)),
+                                        keyEquivalent: "")
+                toggle.target = self
+                toggle.representedObject = room
+                roomMenu.addItem(toggle)
+                roomMenu.addItem(.separator())
+            }
             if rooms.isEmpty {
                 let msg = roomsLoading ? "Loading rooms…" : "No room list for this reflector"
                 let placeholder = NSMenuItem(title: msg, action: nil, keyEquivalent: "")
                 placeholder.isEnabled = false
                 roomMenu.addItem(placeholder)
             }
-            for r in rooms {
-                let item = NSMenuItem(title: r.label,
+            // Favorites first, then the rest, with a star on saved rooms.
+            let favorites = rooms.filter {
+                FavoritesStore.shared.isFavorite(target: target, room: $0)
+            }
+            let others = rooms.filter {
+                !FavoritesStore.shared.isFavorite(target: target, room: $0)
+            }
+            for r in favorites + others {
+                let fav = favorites.contains(where: { $0.id == r.id })
+                let item = NSMenuItem(title: (fav ? "★ " : "") + r.label,
                                       action: #selector(selectRoom(_:)), keyEquivalent: "")
                 item.target = self
                 item.representedObject = r.id
@@ -486,10 +541,8 @@ extension AppDelegate: NSMenuDelegate {
                 item.toolTip = r.description
                 roomMenu.addItem(item)
             }
-            if let room = rooms.first(where: { $0.id == current }) {
+            if let room = currentRoom {
                 roomItem.title = "Set Room: \(room.name)"
-            } else if case .dgid(let value)? = current {
-                roomItem.title = "Set Room: DG-ID \(value)"
             } else {
                 roomItem.title = "Set Room: default"
             }

@@ -43,6 +43,13 @@ enum NetworkTarget: Equatable {
 enum RoomID: Equatable {
     case dgid(Int)
     case name(String)
+
+    var key: String {
+        switch self {
+        case .dgid(let value): return "dgid:\(value)"
+        case .name(let value): return "name:\(value)"
+        }
+    }
 }
 
 /// A room as shown in the UI: a DG-ID room (YSF) or a named room (Peanut).

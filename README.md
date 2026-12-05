@@ -42,6 +42,10 @@ the YSF one, and this file for the condensed summary.
   **Set Room**: each reflector's rooms by DG-ID (pa7lim style), remembered per
   reflector; default room unless one was chosen before. The active reflector
   is shown read-only at the top of the menu.
+- **Favorites**: rooms, not just reflectors. Star the current room from Set
+  Room; favorites sort first and are marked there. The Reflectors window has a
+  **Favorites** tab listing saved reflector+room pairs for one-click
+  connect/join and removal.
 - Calm activity cue: the status icon pulses by reverse-video inversion while
   datagrams arrive, and the menu shows a fixed-width receiving/idle line;
   datagram/frame totals are in the icon tooltip.
@@ -137,6 +141,7 @@ app/                 the macOS app
   Session.swift        NetworkTarget/RoomRef, Session protocol, YsfSession
   Settings.swift       local preferences (callsign, gain, access code, target)
   Peanut.swift         Peanut master/room directory (no session yet)
+  Favorites.swift      saved reflector+room pairs (favorites.json)
   Directory.swift      YSF reflector directory, room lists, "heard" markers
   bridge.h, Info.plist
 tools/

@@ -272,8 +272,12 @@ reflector: 20 datagrams, 90 frames played, no dropouts.
   updated in place, so the talker changes without reopening it.
 - Menu entries: **Connect / Disconnect**, **Mute**, **Volume**, **Set
   Reflector** (Choose Reflector… / Enter Address…), **Set Room**, **Data &
-  Log**, **Callsign**, **Quit**. The connected reflector is shown read-only at
-  the top and repeated inside Set Reflector for when idle.
+  Log**, **Callsign**, **Peanut Access Code**, **Quit**. The connected reflector
+  is shown read-only at the top and repeated inside Set Reflector for when idle.
+- **Favorites** are room-level: the top of Set Room toggles the current room
+  in/out of favorites (☆/★), favorited rooms are starred and sorted first, and
+  the Reflectors window has a **Favorites** tab for one-click connect/join and
+  removal.
 - The status icon pulses (reverse-video inversion) while datagrams arrive and
   is steady when idle; both connected variants use the same canvas width.
 - **Data & Log** opens a three-tab window: Messages and Pictures (read-only
