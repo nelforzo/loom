@@ -5,7 +5,7 @@ import AppKit
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem!
-    private var core: OpaquePointer?
+    private var session: Session?
     private var muted = false
     private var iconTimer: Timer?
     private var directory: DirectoryWindowController?
@@ -19,35 +19,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var menuOpen = false
     private weak var menuSourceItem: NSMenuItem?
     private weak var menuCountsItem: NSMenuItem?
-    private var rooms: [Room] = []
+    private var rooms: [RoomRef] = []
     private var roomsFor: String?
     private var roomsLoading = false
+
+    private var settings: Settings { .shared }
     private var gain: Double {
-        get {
-            let v = defaults.double(forKey: "gain")
-            return v > 0 ? v : 12.0
-        }
-        set { defaults.set(newValue, forKey: "gain") }
+        get { settings.gain }
+        set { settings.gain = newValue }
     }
-
-    private var defaults: UserDefaults { .standard }
-
     private var callsign: String {
-        get { (defaults.string(forKey: "callsign") ?? "").uppercased() }
-        set { defaults.set(newValue.uppercased(), forKey: "callsign") }
+        get { settings.callsign }
+        set { settings.callsign = newValue }
     }
-    private var host: String {
-        get { defaults.string(forKey: "host") ?? "153.127.50.48" }
-        set { defaults.set(newValue, forKey: "host") }
+    private var target: NetworkTarget {
+        get { settings.target }
+        set { settings.target = newValue }
     }
-    private var port: Int {
-        get { Int(defaults.string(forKey: "port") ?? "") ?? 42000 }
-        set { defaults.set(String(newValue), forKey: "port") }
-    }
+    private var host: String { target.host }
+    private var port: Int { target.port }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
-        core = ysf_create("")
 
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         statusItem.button?.image = icon("antenna.radiowaves.left.and.right.slash")
@@ -93,7 +86,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        if let core { ysf_destroy(core) }
+        session?.stop()
     }
 
     private func icon(_ name: String) -> NSImage? {
@@ -131,13 +124,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return image
     }
 
-    private func text(_ fn: (OpaquePointer?, UnsafeMutablePointer<CChar>?, Int32) -> Void) -> String {
-        var buf = [CChar](repeating: 0, count: 256)
-        fn(core, &buf, 256)
-        return String(cString: buf)
-    }
-
-    private var running: Bool { core != nil && ysf_is_running(core) != 0 }
+    private var running: Bool { session?.isRunning ?? false }
 
     @objc private func menuDidBeginTracking() { menuOpen = true }
     @objc private func menuDidEndTracking() { menuOpen = false }
@@ -169,7 +156,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func updateLiveMenu() {
         guard running else { return }
         if let item = menuSourceItem {
-            let title = lastHeardTitle(text(ysf_get_source))
+            let title = lastHeardTitle(session?.source ?? "")
             if item.attributedTitle?.string != title.string { item.attributedTitle = title }
         }
         if let item = menuCountsItem {
@@ -179,8 +166,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func refreshIcon() {
-        let packets = running ? Int(ysf_get_packets(core)) : 0
-        let frames = running ? Int(ysf_get_frames(core)) : 0
+        let packets = session?.packets ?? 0
+        let frames = session?.frames ?? 0
 
         // Activity is "receiving" for a short while after the last datagram, so
         // the icon pulses instead of showing a number that jumps around.
@@ -190,17 +177,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         // Remember reflectors we actually hear, for the directory's "Heard" column.
         if running, packets > 0 {
-            let key = "\(host):\(port)"
+            let key = target.address
             if notedKey != key {
                 notedKey = key
                 HeardStore.shared.note(key)
             }
             // Log each new source callsign once, in the Last Heard tab.
-            let src = text(ysf_get_source)
+            let src = session?.source ?? ""
             if !src.isEmpty && src != lastLogged {
                 lastLogged = src
-                LastHeardStore.shared.append(key: key, call: src,
-                                             dgid: Int(ysf_get_dgid(core)))
+                var dgid = -1
+                if case .dgid(let value)? = session?.currentRoomID { dgid = value }
+                LastHeardStore.shared.append(key: key, call: src, dgid: dgid)
                 if let w = dataWindow, w.isShowing { w.reloadLastHeard() }
             }
         }
@@ -220,49 +208,63 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if menuOpen { updateLiveMenu() }
     }
 
-    private func start(host h: String, port p: Int) {
+    private func start(target newTarget: NetworkTarget) {
         let call = callsign
         guard !call.isEmpty else {
             prompt(title: "Callsign required", message: "Enter your amateur callsign first.",
                    current: callsign) { self.callsign = $0 }
             return
         }
-        if running { ysf_stop(core) }
-        if let old = core { ysf_destroy(old) }
-        core = ysf_create(call)
-        ysf_set_delay(core, 3)
-        ysf_set_gain(core, Float(gain))
+        session?.stop()
+        session = nil
         notedKey = nil
         lastLogged = ""
         lastPackets = 0
         lastPacketAt = .distantPast
         pulse = false
-        // Default room unless this reflector has a previously chosen one.
-        if let saved = defaults.object(forKey: "room.\(h):\(p)") as? Int {
-            ysf_set_room(core, Int32(saved))
-        }
         rooms = []
         roomsFor = nil
-        if ysf_start(core, h, Int32(p)) != 0 {
+        target = newTarget
+
+        let savedRoom = settings.roomID(for: newTarget)
+        let newSession: Session
+        switch newTarget {
+        case .ysf:
+            newSession = YsfSession(target: newTarget, callsign: call,
+                                    room: savedRoom, gain: gain)
+        case .peanut:
+            let alert = NSAlert()
+            alert.messageText = "Peanut not implemented"
+            alert.informativeText = "The Peanut protocol is researched in PEANUT.md."
+            alert.runModal()
+            refreshIcon()
+            return
+        }
+
+        newSession.setMuted(muted)
+        newSession.setGain(gain)
+        if newSession.start() {
+            session = newSession
+            ensureRooms()
+        } else {
             let alert = NSAlert()
             alert.messageText = "Cannot connect"
-            alert.informativeText = "Check the host and port."
+            alert.informativeText = "Check the address and port."
             alert.runModal()
-        } else {
-            ensureRooms()
         }
         refreshIcon()
     }
 
     @objc private func toggleConnection() {
         if running {
-            ysf_stop(core)
+            session?.stop()
+            session = nil
             notedKey = nil
             statusItem.menu?.update()
             refreshIcon()
             return
         }
-        start(host: host, port: port)
+        start(target: target)
     }
 
     // Start this as soon as we connect, not when the menu is first opened, so
@@ -287,14 +289,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func selectGain(_ sender: NSMenuItem) {
         guard let value = sender.representedObject as? Double else { return }
         gain = value
-        if let core { ysf_set_gain(core, Float(value)) }
+        session?.setGain(value)
         statusItem.menu?.update()
     }
 
     @objc private func selectRoom(_ sender: NSMenuItem) {
-        guard let dgid = sender.representedObject as? Int, let core else { return }
-        defaults.set(dgid, forKey: "room.\(host):\(port)")
-        ysf_set_room(core, Int32(dgid))
+        guard let id = sender.representedObject as? RoomID,
+              let room = rooms.first(where: { $0.id == id }) else { return }
+        settings.setRoomID(id, for: target)
+        session?.setRoom(room)
         statusItem.menu?.update()
     }
 
@@ -304,12 +307,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self else { return }
             // Pressing Connect for the reflector we are already on would open a
             // second session on the server while the first one times out.
-            if self.running && self.host == reflector.host && self.port == reflector.port {
+            if case .ysf(let h, let p) = self.target, self.running,
+               h == reflector.host, p == reflector.port {
                 return
             }
-            self.host = reflector.host
-            self.port = reflector.port
-            self.start(host: reflector.host, port: reflector.port)
+            self.target = .ysf(host: reflector.host, port: reflector.port)
+            self.start(target: self.target)
         }
     }
 
@@ -320,7 +323,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func toggleMute() {
         muted.toggle()
-        if let core { ysf_set_muted(core, muted ? 1 : 0) }
+        session?.setMuted(muted)
     }
 
     @objc private func editCallsign() {
@@ -332,9 +335,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         prompt(title: "Reflector", message: "host and port, e.g. 153.127.50.48 42000",
                current: "\(host) \(port)") { value in
             let parts = value.split(separator: " ").map(String.init)
-            if let h = parts.first, !h.isEmpty { self.host = h }
-            if parts.count > 1, let p = Int(parts[1]) { self.port = p }
+            guard let h = parts.first, !h.isEmpty else { return }
+            let p = parts.count > 1 ? (Int(parts[1]) ?? self.port) : self.port
+            self.target = .ysf(host: h, port: p)
         }
+    }
+
+    @objc private func editAccessCode() {
+        prompt(title: "Peanut Access Code",
+               message: "Stored locally. The Peanut protocol sends it in cleartext; "
+                      + "treat it as a weak identifier, not a password.",
+               current: settings.accessCode) { self.settings.accessCode = $0 }
     }
 
     @objc private func quit() {
@@ -363,10 +374,10 @@ extension AppDelegate: NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
 
-        let status = running ? text(ysf_get_status) : "idle"
-        let source = running ? text(ysf_get_source) : ""
-        let packets = running ? Int(ysf_get_packets(core)) : 0
-        let frames = running ? Int(ysf_get_frames(core)) : 0
+        let status = running ? (session?.status ?? "idle") : "idle"
+        let source = running ? (session?.source ?? "") : ""
+        let packets = session?.packets ?? 0
+        let frames = session?.frames ?? 0
 
         let head = NSMenuItem(title: "StringsX — \(status)", action: nil, keyEquivalent: "")
         head.isEnabled = false
@@ -454,7 +465,7 @@ extension AppDelegate: NSMenuDelegate {
             roomItem.isEnabled = false
         } else {
             ensureRooms()
-            let current = Int(ysf_get_room(core))
+            let current = session?.currentRoomID
             if rooms.isEmpty {
                 let msg = roomsLoading ? "Loading rooms…" : "No room list for this reflector"
                 let placeholder = NSMenuItem(title: msg, action: nil, keyEquivalent: "")
@@ -462,17 +473,21 @@ extension AppDelegate: NSMenuDelegate {
                 roomMenu.addItem(placeholder)
             }
             for r in rooms {
-                let item = NSMenuItem(title: "\(r.dgid)  \(r.name)",
+                let item = NSMenuItem(title: r.label,
                                       action: #selector(selectRoom(_:)), keyEquivalent: "")
                 item.target = self
-                item.representedObject = r.dgid
-                item.state = r.dgid == current ? .on : .off
+                item.representedObject = r.id
+                item.state = r.id == current ? .on : .off
                 item.toolTip = r.description
                 roomMenu.addItem(item)
             }
-            roomItem.title = rooms.first(where: { $0.dgid == current })
-                .map { "Set Room: \($0.name)" }
-                ?? (current >= 0 ? "Set Room: DG-ID \(current)" : "Set Room: default")
+            if let room = rooms.first(where: { $0.id == current }) {
+                roomItem.title = "Set Room: \(room.name)"
+            } else if case .dgid(let value)? = current {
+                roomItem.title = "Set Room: DG-ID \(value)"
+            } else {
+                roomItem.title = "Set Room: default"
+            }
         }
         roomItem.submenu = roomMenu
         menu.addItem(roomItem)
@@ -482,6 +497,10 @@ extension AppDelegate: NSMenuDelegate {
         let callItem = NSMenuItem(title: "Callsign: \(callsign.isEmpty ? "—" : callsign)",
                                   action: #selector(editCallsign), keyEquivalent: "")
         menu.addItem(callItem)
+        let codeItem = NSMenuItem(
+            title: "Peanut Access Code: \(settings.accessCode.isEmpty ? "—" : "set")",
+            action: #selector(editAccessCode), keyEquivalent: "")
+        menu.addItem(codeItem)
 
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Quit", action: #selector(quit), keyEquivalent: "q"))

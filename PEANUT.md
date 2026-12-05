@@ -150,6 +150,17 @@ network/payload layer but its **Ring and CoreAudio output already take 8 kHz
 s16 PCM** — exactly Peanut's format. So Peanut can reuse the audio path without
 mbevocoder.
 
+Groundwork now in the app:
+
+- `app/Session.swift` defines `NetworkKind`, `NetworkTarget`, `RoomID`,
+  `RoomRef` and the `Session` protocol; `YsfSession` wraps the existing C core.
+  `AppDelegate` now drives sessions through this seam.
+- `app/Settings.swift` owns local preferences, including the Peanut access code.
+- `app/Peanut.swift` implements the separate `PeanutDirectory`
+  (`masters.json` → `rooms4.json`/`rooms2.json`, as named `RoomRef`s).
+
+What follows is the remaining work: the UDP core and the selection UI.
+
 ### 6.1 New Peanut core
 
 Add `app/peanutcore.{h,cpp}` mirroring `ysfcore.cpp` and exposing a C API:
@@ -263,9 +274,10 @@ Peanut receive is **well specified and self-contained**.
 
 Implement **receive-only Peanut** as a second network type:
 
-- reuse `eng::Ring`/`eng::AudioOut`, add `app/peanutcore.{h,cpp}`;
+- [done] `NetworkTarget`/`RoomRef`/`Session` seam, `Settings` with access code,
+  and a separate `PeanutDirectory`;
+- add `app/peanutcore.{h,cpp}`, reusing `eng::Ring`/`eng::AudioOut`;
 - add a Peanut server/room picker fed by `masters.json` + `rooms4.json`;
-- add an access-code preference and an explicit warning about its weakness;
 - extend Last Heard with the Peanut server/room;
 - do not implement `DPCM` transmit, `PMSG`, VOX or a room scanner in the first
   version.

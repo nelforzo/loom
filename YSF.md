@@ -307,6 +307,13 @@ C API over it for the app; `tools/ysf_rx.cpp` uses the same pieces for
 `rx` and drives the same core for `play`. `make cli` builds the CLI
 (`./ysf_rx`), `make` the app.
 
+The app wraps the C core in `app/Session.swift`: `NetworkTarget` (YSF or
+Peanut) and `RoomRef` (DG-ID or named room) are the app-facing model, and
+`Session`/`YsfSession` are the transport seam. `Settings.swift` owns local
+preferences, and `Peanut.swift` holds the separate Peanut directory. This is
+groundwork for a parallel Peanut session (`PEANUT.md`); YSF behaviour is
+unchanged.
+
 ## 11. Reflector directory in the app
 
 **Reflectors…** (⌘R in the menu) opens a searchable list:

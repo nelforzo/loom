@@ -35,12 +35,15 @@ $(ICON): stringsx_glass.png
 	done
 	@iconutil -c icns $(ICONSET) -o $@
 
-$(BIN): $(CORE_OBJ) $(MBE) app/main.swift app/Directory.swift app/Data.swift app/bridge.h app/Info.plist $(ICON)
+SWIFT_SRC := app/main.swift app/Directory.swift app/Data.swift app/Session.swift \
+             app/Settings.swift app/Peanut.swift
+
+$(BIN): $(CORE_OBJ) $(MBE) $(SWIFT_SRC) app/bridge.h app/Info.plist $(ICON)
 	@mkdir -p $(APP)/Contents/MacOS $(APP)/Contents/Resources
 	cp app/Info.plist $(APP)/Contents/Info.plist
 	cp $(ICON) $(APP)/Contents/Resources/AppIcon.icns
 	swiftc -O -import-objc-header app/bridge.h \
-	    app/main.swift app/Directory.swift app/Data.swift $(CORE_OBJ) $(MBE) \
+	    $(SWIFT_SRC) $(CORE_OBJ) $(MBE) \
 	    -framework AppKit -framework AudioToolbox -lc++ -o $(BIN)
 
 run: all

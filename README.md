@@ -133,7 +133,11 @@ app/                 the macOS app
   engine.{h,cpp}       shared engine: AMBE decode, jitter, ring, CoreAudio
   ysfcore.{h,cpp}      C API + worker thread used by the app and the CLI
   main.swift           AppKit menu bar, menu, room/volume pickers
-  Directory.swift      reflector directory, room lists, "heard" markers
+  Data.swift           Data & Log window (messages, pictures, last heard)
+  Session.swift        NetworkTarget/RoomRef, Session protocol, YsfSession
+  Settings.swift       local preferences (callsign, gain, access code, target)
+  Peanut.swift         Peanut master/room directory (no session yet)
+  Directory.swift      YSF reflector directory, room lists, "heard" markers
   bridge.h, Info.plist
 tools/
   ysf_rx.cpp           CLI: gen / rx / selftest / loopback / connect / play

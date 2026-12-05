@@ -15,18 +15,6 @@ struct Reflector {
     var label: String { "\(name) (\(id))" }
 }
 
-struct Room {
-    let name: String
-    let description: String
-    let dgid: Int
-
-    /// Pa7lim/JapanLink data rooms (text + photo exchange).
-    var isDataRoom: Bool {
-        let hay = (name + " " + description).lowercased()
-        return ["message", "picture", "photo", "data"].contains { hay.contains($0) }
-    }
-}
-
 final class HeardStore {
     static let shared = HeardStore()
     private var map: [String: Date] = [:]
@@ -178,7 +166,7 @@ final class DirectoryStore {
         }
     }
 
-    private var roomsCache: [String: [Room]] = [:]
+    private var roomsCache: [String: [RoomRef]] = [:]
 
     // The public host file often lists an IP, while pa7lim-style dashboards are
     // served by hostname (the IP vhost answers something else entirely, e.g.
@@ -202,7 +190,7 @@ final class DirectoryStore {
 
     /// Pa7lim-style reflectors publish their rooms (DG-ID + name) at
     /// /api/rooms.json. Read-only; cached per host for the session.
-    func loadRooms(host: String, completion: @escaping ([Room]) -> Void) {
+    func loadRooms(host: String, completion: @escaping ([RoomRef]) -> Void) {
         if let cached = roomsCache[host] {
             completion(cached)
             return
@@ -226,13 +214,13 @@ final class DirectoryStore {
                     attempt(i + 1)
                     return
                 }
-                let rooms: [Room] = raw.compactMap { item in
+                let rooms: [RoomRef] = raw.compactMap { item in
                     guard let name = item["room"] as? String else { return nil }
                     let dgid = Int((item["dgid"] as? String) ?? "") ?? (item["dgid"] as? Int) ?? -1
                     guard dgid >= 0 else { return nil }  // not a room record
                     let desc = (item["description"] as? String) ?? ""
-                    return Room(name: name, description: desc, dgid: dgid)
-                }.sorted { $0.dgid < $1.dgid }
+                    return RoomRef(id: .dgid(dgid), name: name, description: desc)
+                }.sorted { ($0.dgid ?? 0) < ($1.dgid ?? 0) }
                 DispatchQueue.main.async {
                     self.roomsCache[host] = rooms
                     completion(rooms)
@@ -407,9 +395,9 @@ final class DirectoryWindowController: NSObject, NSTableViewDataSource, NSTableV
                     "Rooms: none published at \(reflector.host)"
                 return
             }
-            let list = rooms.map { r in "\(r.dgid) \(r.name)" }.joined(separator: " · ")
+            let list = rooms.map { $0.label }.joined(separator: " · ")
             self.roomsLabel.stringValue = "Rooms (\(rooms.count)): " + list
-            self.roomsLabel.toolTip = rooms.map { "\($0.dgid)\t\($0.name)\t\($0.description)" }
+            self.roomsLabel.toolTip = rooms.map { "\($0.label)\t\($0.description)" }
                 .joined(separator: "\n")
         }
     }
