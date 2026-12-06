@@ -3,7 +3,7 @@
 Status: **research only, not implemented** (2026-12-05). Read-only HTTP probes
 were made; no Peanut login was attempted and no access code was used.
 
-Scope: what it would take for StringsX to natively receive Peanut rooms such as
+Scope: what it would take for loom to natively receive Peanut rooms such as
 `peanut.xreflector-jp.org` (the Fusion hub behind the JapanLink ecosystem).
 
 Primary source: the **OpenGroundnut** client and its
@@ -143,7 +143,7 @@ after a ≥100 ms pause wait for 3 frames (60 ms) before restarting. The existin
 `eng::Ring` + `eng::AudioOut` already provides 3 s of slack and silence on
 underrun, so a smaller pre-roll (2–3 frames) is enough.
 
-## 6. Mapping onto StringsX
+## 6. Mapping onto loom
 
 The current engine (`app/engine.cpp`, `app/ysfcore.cpp`) is YSF-specific at the
 network/payload layer but its **Ring and CoreAudio output already take 8 kHz
@@ -190,7 +190,7 @@ Worker loop:
    and `LOGOUT`, then close.
 
 Deliberately **omit** transmit in the first version: no microphone capture, no
-`PMSG`, no DPCM sender. That keeps StringsX receive-only and avoids the
+`PMSG`, no DPCM sender. That keeps loom receive-only and avoids the
 strongest ethical concerns.
 
 ### 6.2 Directory and room UI
@@ -240,7 +240,7 @@ Consequences:
   displayed/tied to the callsign), but a client *could* compute it without
   registering. Doing that silently would misrepresent the operator and may
   violate the network's expectations.
-- StringsX's current rule is "no accounts registered". Native Peanut support
+- loom's current rule is "no accounts registered". Native Peanut support
   therefore needs an explicit decision by the operator: register normally and
   enter the code, or at minimum only use it for a brief, consented test.
 - Store any entered code owner-only; never commit it; treat captured traffic
@@ -287,7 +287,7 @@ Implement **receive-only Peanut** as a second network type:
   version.
 
 This gives native access to the Japan Peanut hub (including its server-side
-D-STAR/XLX-linked rooms) while keeping StringsX receive-only. The only decision
+D-STAR/XLX-linked rooms) while keeping loom receive-only. The only decision
 that is not purely technical is how to handle the Peanut access code and
 registration.
 

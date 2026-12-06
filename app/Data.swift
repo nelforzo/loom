@@ -28,7 +28,7 @@ final class DataFeed {
     private func get(_ url: URL, completion: @escaping (Data?) -> Void) {
         var request = URLRequest(url: url)
         request.timeoutInterval = 10
-        request.setValue("StringsX-data", forHTTPHeaderField: "User-Agent")
+        request.setValue("loom-data", forHTTPHeaderField: "User-Agent")
         URLSession.shared.dataTask(with: request) { data, _, _ in
             completion(data)
         }.resume()

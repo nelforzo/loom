@@ -1,12 +1,43 @@
 import Foundation
 
+/// Application Support location, with a one-time move from the old app name.
+enum AppPaths {
+    static let supportDirectory: URL = {
+        let fm = FileManager.default
+        let base = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let dir = base.appendingPathComponent("loom", isDirectory: true)
+        let legacy = base.appendingPathComponent("StringsX", isDirectory: true)
+        if !fm.fileExists(atPath: dir.path), fm.fileExists(atPath: legacy.path) {
+            try? fm.moveItem(at: legacy, to: dir)
+        }
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }()
+}
+
 /// Local preferences. Callsign and Peanut access code never leave the machine;
 /// the defaults domain is the app's own.
 final class Settings {
     static let shared = Settings()
     private let defaults = UserDefaults.standard
 
-    private init() {}
+    private init() {
+        Self.migrateLegacyDefaults()
+    }
+
+    /// The bundle identifier changed with the rename; carry over the old
+    /// domain once so callsign, gain, target and remembered rooms survive.
+    private static func migrateLegacyDefaults() {
+        let marker = "migrated.from.stringsx"
+        guard !UserDefaults.standard.bool(forKey: marker) else { return }
+        defer { UserDefaults.standard.set(true, forKey: marker) }
+        let old = "local.stringsx.menubar"
+        guard let legacy = UserDefaults(suiteName: old),
+              let domain = legacy.persistentDomain(forName: old) else { return }
+        for (key, value) in domain where UserDefaults.standard.object(forKey: key) == nil {
+            UserDefaults.standard.set(value, forKey: key)
+        }
+    }
 
     var callsign: String {
         get { (defaults.string(forKey: "callsign") ?? "").uppercased() }

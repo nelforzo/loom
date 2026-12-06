@@ -154,7 +154,7 @@ UPDATE_HOSTS = ("153.150.47.116", "153.246.44.8", "180.42.3.130")
 
 
 def _http(url: str, timeout: float = 15) -> tuple[int, dict[str, str], bytes]:
-    req = urllib.request.Request(url, headers={"User-Agent": "stringsx-research"})
+    req = urllib.request.Request(url, headers={"User-Agent": "loom-research"})
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return resp.status, dict(resp.headers), resp.read()
 

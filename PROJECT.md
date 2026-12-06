@@ -1,4 +1,4 @@
-# stringsx
+# loom
 
 > **Notice — public research concluded (2026-12-03).**
 > This document and [`RESEARCH.md`](RESEARCH.md) are published as a final

@@ -1,4 +1,4 @@
-# stringsx
+# loom
 
 Personal, non-commercial research and a receive-only macOS client for
 amateur-radio digital voice. Two tracks, in order:
@@ -35,7 +35,7 @@ the YSF one, and this file for the condensed summary.
 
 ## 2. What the app does today
 
-`StringsX.app` — a menu-bar receiver (`make run`):
+`loom.app` — a menu-bar receiver (`make run`):
 
 - Connect to a YSF reflector by host/port, or pick one from a searchable
   directory (public Pi-Star/DVRef host file, cached locally).
@@ -70,7 +70,7 @@ the YSF one, and this file for the condensed summary.
 - Receive-only by construction: the only packets sent are the 14-byte `YSFP`
   connect/keepalive and, when a room is chosen, one `YSFD` header frame.
 
-No dock icon (`LSUIElement`); the bundle icon comes from `stringsx_glass.png`.
+No dock icon (`LSUIElement`); the bundle icon comes from `loom.jpg`.
 
 ---
 
@@ -159,7 +159,7 @@ tools/
   wiresx_codec.py      WIRES-X blob decoders + topology snapshot
   *_selftest.sh        reproducible tests (see §6)
 third_party/ysf/       vendored convolution, Golay, CRC, FICH (GPL-2.0+)
-stringsx_glass.png     icon artwork (Makefile builds AppIcon.icns)
+loom.jpg               icon artwork (Makefile builds AppIcon.icns)
 artifacts/             ignored: vendor builds, captures, snapshots
 ```
 
@@ -168,7 +168,7 @@ artifacts/             ignored: vendor builds, captures, snapshots
 ## 5. Build and run
 
 ```sh
-make                 # builds StringsX.app (fetches mbevocoder/sherpa deps)
+make                 # builds loom.app (fetches mbevocoder/sherpa deps)
 make run             # opens the app
 make cli             # builds ./ysf_rx
 ```

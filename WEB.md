@@ -27,7 +27,7 @@ history if the feature is ever revisited.
 
 ## How it was used
 
-1. Open **Remote** from the StringsX menu.
+1. Open **Remote** from the loom menu.
 2. The server starts on port **8765** and the window shows:
    - a `.local` URL,
    - the LAN IP fallback,
@@ -59,7 +59,7 @@ network and open the Tailscale IP URL. Do not port-forward the Mac.
 ## Architecture (as implemented)
 
 ```
-StringsX.app
+loom.app
   YSF UDP → AMBE+2 decode → PCM
         │
         ├─ local HTTP server (RemoteServer, port 8765)
@@ -104,7 +104,7 @@ The browser resamples to the device rate and applies its own volume.
 
 ## Web UI
 
-Files in `app/web/` are copied into `StringsX.app/Contents/Resources/remote/`:
+Files in `app/web/` are copied into `loom.app/Contents/Resources/remote/`:
 
 | File | Purpose |
 |---|---|

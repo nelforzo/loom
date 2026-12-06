@@ -5,6 +5,7 @@ artifacts/
 *.exe
 *.dll
 *.bin
+loom.app/
 StringsX.app/
 *.o
 ysf_rx

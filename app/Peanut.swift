@@ -109,7 +109,7 @@ final class PeanutDirectory {
     private func get(_ url: URL, completion: @escaping (Data?) -> Void) {
         var request = URLRequest(url: url)
         request.timeoutInterval = 12
-        request.setValue("StringsX-peanut", forHTTPHeaderField: "User-Agent")
+        request.setValue("loom-peanut", forHTTPHeaderField: "User-Agent")
         URLSession.shared.dataTask(with: request) { data, _, _ in
             completion(data)
         }.resume()

@@ -72,10 +72,7 @@ final class FavoritesStore {
     private let url: URL
 
     private init() {
-        let dir = FileManager.default.urls(for: .applicationSupportDirectory,
-                                           in: .userDomainMask)[0]
-            .appendingPathComponent("StringsX", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let dir = AppPaths.supportDirectory
         url = dir.appendingPathComponent("favorites.json")
         if let data = try? Data(contentsOf: url),
            let saved = try? JSONDecoder().decode([Favorite].self, from: data) {

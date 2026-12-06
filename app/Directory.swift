@@ -21,10 +21,7 @@ final class HeardStore {
     private let url: URL
 
     private init() {
-        let dir = FileManager.default.urls(for: .applicationSupportDirectory,
-                                           in: .userDomainMask)[0]
-            .appendingPathComponent("StringsX", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let dir = AppPaths.supportDirectory
         url = dir.appendingPathComponent("heard.json")
         if let data = try? Data(contentsOf: url),
            let raw = try? JSONDecoder().decode([String: Double].self, from: data) {
@@ -75,10 +72,7 @@ final class LastHeardStore {
     private let globalLimit = 1000
 
     private init() {
-        let dir = FileManager.default.urls(for: .applicationSupportDirectory,
-                                           in: .userDomainMask)[0]
-            .appendingPathComponent("StringsX", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let dir = AppPaths.supportDirectory
         url = dir.appendingPathComponent("lastheard.json")
         if let data = try? Data(contentsOf: url),
            let raw = try? JSONDecoder().decode([String: [HeardEntry]].self, from: data) {
@@ -147,10 +141,7 @@ final class DirectoryStore {
     private let source = URL(string: "https://www.pistar.uk/downloads/YSF_Hosts.txt")!
 
     private init() {
-        let dir = FileManager.default.urls(for: .applicationSupportDirectory,
-                                           in: .userDomainMask)[0]
-            .appendingPathComponent("StringsX", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let dir = AppPaths.supportDirectory
         cache = dir.appendingPathComponent("ysf-hosts.txt")
     }
 
@@ -227,7 +218,7 @@ final class DirectoryStore {
             }
             var request = URLRequest(url: url)
             request.timeoutInterval = 8
-            request.setValue("StringsX-menu", forHTTPHeaderField: "User-Agent")
+            request.setValue("loom-menu", forHTTPHeaderField: "User-Agent")
             URLSession.shared.dataTask(with: request) { [weak self] data, _, _ in
                 guard let self, let data,
                       let raw = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]]
@@ -268,7 +259,7 @@ final class DirectoryStore {
 
         var request = URLRequest(url: source)
         request.timeoutInterval = 20
-        request.setValue("StringsX-menu", forHTTPHeaderField: "User-Agent")
+        request.setValue("loom-menu", forHTTPHeaderField: "User-Agent")
         URLSession.shared.dataTask(with: request) { [weak self] data, response, _ in
             guard let self, let data,
                   let http = response as? HTTPURLResponse, http.statusCode == 200,

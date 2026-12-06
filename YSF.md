@@ -262,10 +262,10 @@ reflector: 20 datagrams, 90 frames played, no dropouts.
 
 ## 10. Menu-bar app
 
-`StringsX.app` — built by `make` (or `make run` to launch):
+`loom.app` — built by `make` (or `make run` to launch):
 
 - AppKit `NSStatusItem`; no dock icon (`LSUIElement`). The bundle icon is
-  built from `stringsx_glass.png` into `AppIcon.icns` by `make`.
+  built from `loom.jpg` into `AppIcon.icns` by `make`.
 - Menu shows status, the active reflector (read-only name + address), the last
   source callsign from the DCH, and a fixed-width **receiving / idle** line;
   datagram/frame totals moved to the status-item tooltip. The open menu is
@@ -324,7 +324,7 @@ unchanged.
 
 - Source is the public Pi-Star mirror of the DVRef YSF host file
   (`https://www.pistar.uk/downloads/YSF_Hosts.txt`), fetched over HTTPS,
-  cached in `~/Library/Application Support/StringsX/ysf-hosts.txt` and
+  cached in `~/Library/Application Support/loom/ysf-hosts.txt` and
   refreshed when older than a week. A handful of known Japanese reflectors is
   built in so the app is usable offline.
 - Table columns: reflector name (designator), `host:port`, and **Heard**.

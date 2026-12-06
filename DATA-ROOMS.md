@@ -30,7 +30,7 @@ go beyond read-only.
   `/api/messages.json`; sending requires a `DT=1` transmission. The text-only
   sender design (and its one hard dependency, a real capture) is in §7.
 
-Recommended integration for StringsX: **read-only dashboard integration** —
+Recommended integration for loom: **read-only dashboard integration** —
 list data rooms, poll messages, and show the picture gallery. Keep the radio
 path receive-only and do not implement the `DT=1` sender.
 
@@ -157,7 +157,7 @@ Therefore the exact chunk header/length/CRC layout inside `DT=1` remains
 **undocumented here**. The dashboard logs prove the stream semantics but not
 its byte layout.
 
-## 6. Integration options for StringsX
+## 6. Integration options for loom
 
 ### Option A — read-only dashboard integration (implemented)
 
@@ -302,7 +302,7 @@ No credentials, no session, no writes. The same endpoints exist on
 
 Text and pictures live in dedicated DG-ID rooms and are **already observable
 without touching the radio path**. A dashboard-backed read-only view is a small,
-safe addition to StringsX. Decoding or sending the `DT=1` data stream is a
+safe addition to loom. Decoding or sending the `DT=1` data stream is a
 separate, materially harder project and remains unverified. Sending text is
 feasible in principle (the TX primitives already exist), but its correctness
 depends entirely on a real capture of the `DT=1` text layout (§7).

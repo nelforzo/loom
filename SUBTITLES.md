@@ -1,6 +1,6 @@
 # Subtitles: archived implementation notes
 
-Status: **removed from the app** (2026-12-06) to keep StringsX lean. This file
+Status: **removed from the app** (2026-12-06) to keep loom lean. This file
 is a reference for re-adding live captions later. Nothing here is built or
 loaded by the current app.
 
@@ -40,7 +40,7 @@ Subtitle panel ticker / Last Heard (app/Subtitles.swift, app/Data.swift)
   (community model, CC-BY-SA; see `Banafo/Kroko-ASR`).
 - About **71 MB**: `encoder.onnx`, `decoder.onnx`, `joiner.onnx`, `tokens.txt`.
 - Installed under
-  `~/Library/Application Support/StringsX/models/sherpa-onnx-streaming-en/`.
+  `~/Library/Application Support/loom/models/sherpa-onnx-streaming-en/`.
 - It was chosen over the previous multilingual model after comparing both on
   the same 135 s US-ECR recording. Kroko was more coherent and added
   punctuation:
@@ -165,7 +165,7 @@ stream when the speaker changed.
   the matching `c-api.h`.
 - Swift imports the C API through `app/bridge.h`.
 - The app linked `-lsherpa-onnx-c-api`, copied `libsherpa-onnx-c-api.dylib` and
-  `libonnxruntime.dylib` into `StringsX.app/Contents/Frameworks`, and used
+  `libonnxruntime.dylib` into `loom.app/Contents/Frameworks`, and used
   `@executable_path/../Frameworks` as the rpath.
 - Model download was `make subtitles-model` (~72 MB).
 

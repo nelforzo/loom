@@ -41,6 +41,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var port: Int { target.port }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        _ = settings  // run the one-time defaults migration at launch
         NSApp.setActivationPolicy(.accessory)
         // Alerts otherwise use whatever icon LaunchServices has cached; load
         // the current bundle icon explicitly.
@@ -98,7 +99,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func icon(_ name: String) -> NSImage? {
-        let image = NSImage(systemSymbolName: name, accessibilityDescription: "StringsX")
+        let image = NSImage(systemSymbolName: name, accessibilityDescription: "loom")
         image?.isTemplate = true
         return image
     }
@@ -109,7 +110,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func connectedIcon(inverted: Bool) -> NSImage? {
         let config = NSImage.SymbolConfiguration(pointSize: 15, weight: .regular)
         guard let symbol = NSImage(systemSymbolName: "antenna.radiowaves.left.and.right",
-                                   accessibilityDescription: "StringsX")?
+                                   accessibilityDescription: "loom")?
                 .withSymbolConfiguration(config) else { return nil }
         let pad: CGFloat = 2
         let size = NSSize(width: ceil(symbol.size.width) + pad * 2,
@@ -507,7 +508,7 @@ extension AppDelegate: NSMenuDelegate {
         let packets = session?.packets ?? 0
         let frames = session?.frames ?? 0
 
-        let head = NSMenuItem(title: "StringsX — \(status)", action: nil, keyEquivalent: "")
+        let head = NSMenuItem(title: "loom — \(status)", action: nil, keyEquivalent: "")
         head.isEnabled = false
         menu.addItem(head)
 

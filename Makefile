@@ -1,6 +1,6 @@
-# StringsX menu-bar app (local, non-distributed).
-APP      := StringsX.app
-BIN      := $(APP)/Contents/MacOS/StringsX
+# loom menu-bar app (local, non-distributed).
+APP      := loom.app
+BIN      := $(APP)/Contents/MacOS/loom
 VENDOR   := artifacts/vendor/mbevocoder
 MBE      := $(VENDOR)/build/libmbevocoder.a
 CXXFLAGS := -std=c++17 -O2 -I $(VENDOR)/include -I $(VENDOR)/build/include \
@@ -26,7 +26,7 @@ $(MBE):
 %.o: %.cpp
 	clang++ $(CXXFLAGS) -c $< -o $@
 
-$(ICON): stringsx_glass.png
+$(ICON): loom.jpg
 	@rm -rf $(ICONSET)
 	@mkdir -p $(ICONSET)
 	@for s in 16 32 128 256 512; do \
@@ -56,4 +56,4 @@ cli: $(MBE)
 
 clean:
 	rm -f $(CORE_OBJ) $(BIN) ysf_rx
-	rm -rf $(APP)
+	rm -rf $(APP) StringsX.app
