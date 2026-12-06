@@ -17,6 +17,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var subtitleLastText = ""
     private var subtitleSpeaker = ""
     private var subtitleLoading = false
+    private var lastSubtitleUIUpdate = Date.distantPast
     private var subtitleGeneration = 0
     private var notedKey: String?
     private var lastLoggedSource = ""
@@ -106,6 +107,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         stopSubtitles()
+        LastHeardStore.shared.flush()
         session?.stop()
         subtitlePanel.hidePanel()
     }
@@ -186,6 +188,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// Append a Last Heard row when a new over starts. Also called from the
+    /// subtitle pump so text never arrives before its row exists.
+    @discardableResult
+    private func logCurrentOverIfNeeded() -> String? {
+        guard running, (session?.packets ?? 0) > 0 else { return nil }
+        let key = target.address
+        if notedKey != key {
+            notedKey = key
+            HeardStore.shared.note(key)
+        }
+        let src = session?.source ?? ""
+        guard !src.isEmpty else { return nil }
+        // A new over is a callsign change or a >2 s payload gap.
+        let over = session?.overCount ?? 0
+        if over > lastLoggedOver || src != lastLoggedSource {
+            lastLoggedSource = src
+            lastLoggedOver = over
+            var dgid = -1
+            if case .dgid(let value)? = session?.currentRoomID { dgid = value }
+            LastHeardStore.shared.append(key: key, call: src, dgid: dgid)
+            if let w = dataWindow, w.isShowing { w.reloadLastHeard() }
+        }
+        return key
+    }
+
     private func refreshIcon() {
         let packets = session?.packets ?? 0
         let frames = session?.frames ?? 0
@@ -196,26 +223,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         lastPackets = packets
         receiving = running && Date().timeIntervalSince(lastPacketAt) < 1.5
 
-        // Remember reflectors we actually hear, for the directory's "Heard" column.
-        if running, packets > 0 {
-            let key = target.address
-            if notedKey != key {
-                notedKey = key
-                HeardStore.shared.note(key)
-            }
-            // Log a new transmission, not just a new callsign: the engine
-            // advances overCount on a callsign change or a >2 s gap.
-            let src = session?.source ?? ""
-            let over = session?.overCount ?? 0
-            if !src.isEmpty && (over > lastLoggedOver || src != lastLoggedSource) {
-                lastLoggedSource = src
-                lastLoggedOver = over
-                var dgid = -1
-                if case .dgid(let value)? = session?.currentRoomID { dgid = value }
-                LastHeardStore.shared.append(key: key, call: src, dgid: dgid)
-                if let w = dataWindow, w.isShowing { w.reloadLastHeard() }
-            }
-        }
+        _ = logCurrentOverIfNeeded()
 
         let image: NSImage?
         if !running {
@@ -595,6 +603,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             subtitlePanel.show(station: subtitleSpeaker, text: recognized,
                                on: statusItem.button?.window?.screen)
             scheduleSubtitleHide(after: 6.0)
+            if let key = logCurrentOverIfNeeded() {
+                LastHeardStore.shared.updateLatestSubtitle(key: key, subtitle: recognized)
+                if let window = dataWindow, window.isShowing,
+                   Date().timeIntervalSince(lastSubtitleUIUpdate) > 0.5 {
+                    window.reloadLastHeard()
+                    lastSubtitleUIUpdate = Date()
+                }
+            }
         }
     }
 
@@ -716,7 +732,7 @@ extension AppDelegate: NSMenuDelegate {
             menu.addItem(volumeItem)
         }
 
-        let subtitles = NSMenuItem(title: "Subtitles", action: #selector(toggleSubtitles),
+        let subtitles = NSMenuItem(title: "Subtitles (English)", action: #selector(toggleSubtitles),
                                    keyEquivalent: "")
         subtitles.state = settings.subtitlesEnabled ? .on : .off
         menu.addItem(subtitles)

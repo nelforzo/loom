@@ -56,16 +56,19 @@ the YSF one, and this file for the condensed summary.
 - Calm activity cue: the status icon pulses by reverse-video inversion while
   datagrams arrive, and the menu shows a fixed-width receiving/idle line;
   datagram/frame totals are in the icon tooltip.
-- **Subtitles**: optional live captions in a click-through strip centred below
-  the menu bar. A locally run sherpa-onnx streaming model (Japanese/English)
-  consumes the decoded 8 kHz PCM on the CPU; `make subtitles-model` downloads
-  the ~340 MB model once. ASR accuracy on radio audio is best-effort.
+- **Subtitles (English)**: optional live captions in a click-through strip
+  centred below the menu bar, limited to 50% of the screen width, with a
+  pinned callsign and a scrolling ticker. A locally run sherpa-onnx streaming
+  model consumes the decoded 8 kHz PCM on the CPU; `make subtitles-model`
+  downloads the model once. Japanese is deferred; ASR accuracy on radio audio
+  is best-effort.
 - **Data & Log**: read-only view of a YSF/Pa7lim reflector's data rooms — the
   text-message tail and the picture gallery published by the dashboard. It
   polls `/api/messages.json` and scrapes `/pictures.php`; nothing is sent and
   no session is needed. A third **Last Heard (all)** tab is a local, persistent
-  log of each transmission heard on any reflector (callsign, reflector, time;
-  `lastheard.json`). See `DATA-ROOMS.md`.
+  log of each transmission heard on any reflector (callsign, reflector, time,
+  and the subtitle text when subtitles were enabled; `lastheard.json`). See
+  `DATA-ROOMS.md`.
 - **Volume** 1×–32× with a soft-knee limiter (the decoder is calibrated to the
   AMBE-3000R and is quiet on desktop speakers), **Mute**, status, source
   callsign and DG-ID.

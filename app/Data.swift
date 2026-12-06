@@ -147,8 +147,9 @@ final class DataWindowController: NSObject, NSTableViewDataSource, NSTableViewDe
         hs.translatesAutoresizingMaskIntoConstraints = false
         hs.hasVerticalScroller = true
         hs.documentView = heardTable
-        for (title, width) in [("Reflector", 210.0), ("Call", 110.0),
-                               ("DG-ID", 60.0), ("Heard", 180.0)] {
+        for (title, width) in [("Reflector", 170.0), ("Call", 95.0),
+                               ("DG-ID", 50.0), ("Heard", 135.0),
+                               ("Subtitle", 280.0)] {
             let col = NSTableColumn(identifier: .init(title))
             col.title = title
             col.width = width
@@ -453,10 +454,12 @@ final class DataWindowController: NSObject, NSTableViewDataSource, NSTableViewDe
             switch tableColumn?.identifier.rawValue {
             case "Reflector": text = e.reflector
             case "DG-ID": text = e.dgid >= 0 ? "\(e.dgid)" : "—"
+            case "Subtitle": text = e.subtitle ?? ""
             default: text = heardTime.string(from: Date(timeIntervalSince1970: e.date))
             }
             let cell = NSTextField(labelWithString: text)
             cell.lineBreakMode = .byTruncatingTail
+            cell.toolTip = text.isEmpty ? nil : text
             let col = tableColumn?.identifier.rawValue
             if col == "Heard" || col == "Reflector" {
                 cell.font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)

@@ -57,6 +57,14 @@ struct HeardEntry: Codable {
     let call: String
     let dgid: Int
     let date: Double
+    let subtitle: String?
+
+    init(call: String, dgid: Int, date: Double, subtitle: String? = nil) {
+        self.call = call
+        self.dgid = dgid
+        self.date = date
+        self.subtitle = subtitle
+    }
 }
 
 /// A heard entry paired with the reflector it came from (global log view).
@@ -65,6 +73,7 @@ struct GlobalHeardEntry {
     let call: String
     let dgid: Int
     let date: Double
+    let subtitle: String?
 }
 
 final class LastHeardStore {
@@ -73,6 +82,7 @@ final class LastHeardStore {
     private let url: URL
     private let limit = 250
     private let globalLimit = 1000
+    private var lastSave = Date.distantPast
 
     private init() {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory,
@@ -87,15 +97,22 @@ final class LastHeardStore {
     }
 
     private func save() {
+        lastSave = Date()
         if let data = try? JSONEncoder().encode(map) {
             try? data.write(to: url, options: .atomic)
         }
     }
 
+    private func saveThrottled() {
+        if Date().timeIntervalSince(lastSave) >= 1.0 { save() }
+    }
+
+    func flush() { save() }
+
     func append(key: String, call: String, dgid: Int) {
         var list = map[key] ?? []
         list.append(HeardEntry(call: call, dgid: dgid,
-                               date: Date().timeIntervalSince1970))
+                               date: Date().timeIntervalSince1970, subtitle: nil))
         if list.count > limit { list.removeFirst(list.count - limit) }
         map[key] = list
         trimGlobal()
@@ -127,11 +144,24 @@ final class LastHeardStore {
         for (key, list) in map {
             for e in list {
                 out.append(GlobalHeardEntry(reflector: key, call: e.call,
-                                            dgid: e.dgid, date: e.date))
+                                            dgid: e.dgid, date: e.date,
+                                            subtitle: e.subtitle))
             }
         }
         out.sort { $0.date > $1.date }
         return out
+    }
+
+    /// Attach partial/final subtitle text to the latest transmission for a key.
+    func updateLatestSubtitle(key: String, subtitle: String) {
+        guard var list = map[key], !list.isEmpty else { return }
+        let entry = list[list.count - 1]
+        let value = subtitle.isEmpty ? nil : subtitle
+        guard entry.subtitle != value else { return }
+        list[list.count - 1] = HeardEntry(call: entry.call, dgid: entry.dgid,
+                                          date: entry.date, subtitle: value)
+        map[key] = list
+        saveThrottled()
     }
 
     func clearAll() {
