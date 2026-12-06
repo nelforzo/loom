@@ -32,7 +32,6 @@ struct YsfCore {
     std::atomic<int> frames{0};
     std::atomic<int> overs{0};
     std::atomic<int> delay{3};
-    std::atomic<int> dgid{-1};
     std::atomic<int> pendingRoom{-1};
     std::atomic<int> room{-1};
     std::atomic<float> gain{12.0f};
@@ -45,7 +44,6 @@ struct YsfCore {
     std::mutex m;
     std::string status = "idle";
     std::string source;
-    std::string message;
 
     // Worker-thread only: detect a new transmission (an "over"). Reflectors
     // send no explicit start frame, so a callsign change or a >2 s gap in
@@ -55,10 +53,9 @@ struct YsfCore {
     bool pendingOver = true;
     std::string overSource;
 
-    void setStatus(const std::string& s, const std::string& msg = {}) {
+    void setStatus(const std::string& s) {
         std::lock_guard<std::mutex> lk(m);
         status = s;
-        if (!msg.empty()) message = msg;
     }
 
     void emit(const int16_t* pcm, size_t n) {
@@ -82,7 +79,6 @@ struct YsfCore {
             return;
         }
         const auto& info = decoder.lastInfo();
-        dgid = info.dgid;
 
         const auto now = std::chrono::steady_clock::now();
         if (!havePayload || now - lastPayload > std::chrono::seconds(2))
@@ -165,23 +161,23 @@ struct YsfCore {
         ::send(fd, d, sizeof d, 0);
 
         room = want;
-        setStatus("listening", "room DG-ID " + std::to_string(want));
+        setStatus("listening");
     }
 
     void workerMain(std::string host, int port) {
         if (!audio.start(&ring)) {
-            setStatus("error", "cannot open audio output");
+            setStatus("error");
             running = false;
             return;
         }
         int fd = eng::openUdp(host.c_str(), port);
         if (fd < 0) {
-            setStatus("error", "cannot reach " + host + ":" + std::to_string(port));
+            setStatus("error");
             audio.stop();
             running = false;
             return;
         }
-        setStatus("connected", host + ":" + std::to_string(port));
+        setStatus("connected");
 
         auto ping = [&] { eng::sendYsflp(fd, callsign.data(), callsign.size()); };
         ping();
@@ -218,7 +214,7 @@ struct YsfCore {
         jitter.flush(deliver, silenceFn);
         ::close(fd);
         audio.stop(false);
-        setStatus("idle", "disconnected");
+        setStatus("idle");
     }
 };
 
@@ -250,7 +246,6 @@ int ysf_start(YsfCore* c, const char* host, int port) {
     {
         std::lock_guard<std::mutex> lk(c->m);
         c->source.clear();
-        c->message.clear();
         c->status = "connecting";
     }
     c->running = true;
@@ -285,8 +280,6 @@ void ysf_set_gain(YsfCore* c, float g) {
     c->gain = g;
 }
 
-float ysf_get_gain(YsfCore* c) { return c ? c->gain.load() : 1.0f; }
-
 void ysf_set_delay(YsfCore* c, int datagrams) {
     if (!c) return;
     if (datagrams < 0) datagrams = 0;
@@ -314,12 +307,6 @@ void ysf_get_source(YsfCore* c, char* buf, int n) {
     if (!c) { copyOut("", buf, n); return; }
     std::lock_guard<std::mutex> lk(c->m);
     copyOut(c->source, buf, n);
-}
-
-void ysf_get_message(YsfCore* c, char* buf, int n) {
-    if (!c) { copyOut("", buf, n); return; }
-    std::lock_guard<std::mutex> lk(c->m);
-    copyOut(c->message, buf, n);
 }
 
 }  // extern "C"

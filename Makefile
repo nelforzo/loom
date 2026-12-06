@@ -12,7 +12,7 @@ CORE_OBJ := $(CORE_SRC:.cpp=.o)
 ICONSET  := build/AppIcon.iconset
 ICON     := build/AppIcon.icns
 
-.PHONY: all run clean vendor cli
+.PHONY: all run clean cli
 
 all: $(BIN)
 

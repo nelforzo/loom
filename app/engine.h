@@ -78,7 +78,6 @@ public:
     ~AudioOut();
     bool start(Ring* ring);
     void stop(bool drain = false);
-    bool running() const { return aq_ != nullptr; }
 
 private:
     void* aq_ = nullptr;

@@ -11,7 +11,6 @@ struct PeanutServer: Equatable {
 
     var key: String { "\(master):\(port)" }
     var target: NetworkTarget { .peanut(master: master, port: port) }
-    var label: String { "\(name) (\(master):\(port))" }
 }
 
 final class PeanutDirectory {

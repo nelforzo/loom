@@ -10,7 +10,6 @@ struct Favorite: Codable, Equatable {
     let roomValue: String
     let roomName: String
     let description: String
-    let added: Double
 
     init(target: NetworkTarget, room: RoomRef) {
         targetKind = target.kind.rawValue
@@ -29,7 +28,6 @@ struct Favorite: Codable, Equatable {
         }
         roomName = room.name
         description = room.description
-        added = Date().timeIntervalSince1970
     }
 
     var target: NetworkTarget {

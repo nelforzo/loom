@@ -45,14 +45,6 @@ enum RoomID: Equatable {
     case name(String)
     /// The reflector's own default room, before/without a room announcement.
     case defaultRoom
-
-    var key: String {
-        switch self {
-        case .dgid(let value): return "dgid:\(value)"
-        case .name(let value): return "name:\(value)"
-        case .defaultRoom: return "default"
-        }
-    }
 }
 
 /// A room as shown in the UI: a DG-ID room (YSF) or a named room (Peanut).
@@ -76,7 +68,6 @@ struct RoomRef: Equatable {
 }
 
 protocol Session: AnyObject {
-    var target: NetworkTarget { get }
     var isRunning: Bool { get }
     var status: String { get }
     var source: String { get }
@@ -95,7 +86,7 @@ protocol Session: AnyObject {
 
 /// YSF receive session backed by the C core.
 final class YsfSession: Session {
-    let target: NetworkTarget
+    private let target: NetworkTarget
     private let callsign: String
     private var core: OpaquePointer?
     private var initialRoom: RoomID?
