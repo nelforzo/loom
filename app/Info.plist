@@ -11,7 +11,5 @@
     <key>CFBundleShortVersionString</key><string>0.1</string>
     <key>LSUIElement</key><true/>
     <key>NSHighResolutionCapable</key><true/>
-    <key>NSLocalNetworkUsageDescription</key>
-    <string>StringsX serves a local control page to your phone on the same network.</string>
 </dict>
 </plist>

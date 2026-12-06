@@ -36,20 +36,15 @@ $(ICON): stringsx_glass.png
 	@iconutil -c icns $(ICONSET) -o $@
 
 SWIFT_SRC := app/main.swift app/Directory.swift app/Data.swift app/Session.swift \
-             app/Settings.swift app/Peanut.swift app/Favorites.swift \
-             app/RemoteServer.swift app/RemoteWindow.swift
-WEB_SRC := $(wildcard app/web/*)
+             app/Settings.swift app/Peanut.swift app/Favorites.swift
 
-$(BIN): $(CORE_OBJ) $(MBE) $(SWIFT_SRC) $(WEB_SRC) app/bridge.h app/Info.plist $(ICON)
+$(BIN): $(CORE_OBJ) $(MBE) $(SWIFT_SRC) app/bridge.h app/Info.plist $(ICON)
 	@mkdir -p $(APP)/Contents/MacOS $(APP)/Contents/Resources
 	cp app/Info.plist $(APP)/Contents/Info.plist
 	cp $(ICON) $(APP)/Contents/Resources/AppIcon.icns
-	@rm -rf $(APP)/Contents/Resources/remote
-	@cp -R app/web $(APP)/Contents/Resources/remote
 	swiftc -O -import-objc-header app/bridge.h \
 	    $(SWIFT_SRC) $(CORE_OBJ) $(MBE) \
-	    -framework AppKit -framework AudioToolbox -framework Network -framework CoreImage \
-	    -lc++ -o $(BIN)
+	    -framework AppKit -framework AudioToolbox -lc++ -o $(BIN)
 
 run: all
 	open $(APP)

@@ -1,10 +1,31 @@
-# Remote phone/browser access
+# Remote phone/browser access (archived)
 
-Status: **implemented**. The Mac app runs a small local HTTP server and serves
-its own mobile web UI. Nothing is published to GitHub Pages or the public
-internet.
+Status: **removed from the app** (2026-12-06) after a brief practical trial.
+The implementation notes below are kept for future reference. Nothing in the
+current app starts a server or serves a web UI.
 
-## How to use it
+## Why it was removed
+
+It worked end-to-end (connect, live PCM, room/favorite sync), but it was not
+practical enough for daily use compared with the menu-bar app. It also added a
+second user interface, a local HTTP surface, browser autoplay/background-audio
+edge cases, and extra build/link dependencies. The Mac app is lean again.
+
+## What existed
+
+- `app/RemoteServer.swift` — token-protected HTTP server, static files, status
+  and control JSON, chunked PCM streaming.
+- `app/RemoteWindow.swift` — URL, LAN fallback, QR code and Start/Stop.
+- `app/web/` — `index.html`, `style.css`, `app.js` (control, PCM playback,
+  LED waveform).
+- A PCM tap in `app/ysfcore.cpp` and `Session` methods to feed it.
+- A `Remote` menu item, remote token in `Settings`, and `Network`/`CoreImage`
+  linkage in the Makefile.
+
+The code lived in commits `8a049b8` … `74d4f41`. Those commits remain in git
+history if the feature is ever revisited.
+
+## How it was used
 
 1. Open **Remote** from the StringsX menu.
 2. The server starts on port **8765** and the window shows:
@@ -12,7 +33,7 @@ internet.
    - the LAN IP fallback,
    - a QR code for the `.local` URL.
 3. Open/scan that URL on a phone on the same LAN and press **Connect**
-   (Connect starts the audio stream as well).
+   (Connect started the audio stream as well).
 4. Choose a reflector/room; switching while connected changes the stream
    automatically. The button is **Connect** when disconnected and
    **Disconnect** while connected. The status shows a green `● receiving` /
@@ -35,7 +56,7 @@ The URL contains a random token. Requests without it get `403`.
 For access outside the LAN, put the Mac and phone on the same **Tailscale**
 network and open the Tailscale IP URL. Do not port-forward the Mac.
 
-## Architecture
+## Architecture (as implemented)
 
 ```
 StringsX.app

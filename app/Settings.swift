@@ -20,16 +20,6 @@ final class Settings {
         set { defaults.set(newValue, forKey: "peanut.accessCode") }
     }
 
-    /// Random token required by the local remote-access server.
-    var remoteToken: String {
-        if let token = defaults.string(forKey: "remote.token"), !token.isEmpty {
-            return token
-        }
-        let token = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
-        defaults.set(token, forKey: "remote.token")
-        return token
-    }
-
     var gain: Double {
         get {
             let value = defaults.double(forKey: "gain")

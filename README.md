@@ -25,7 +25,7 @@ registered, no credentials are stored, and nothing is distributed.
 | `DATA-ROOMS.md` | text-message and picture rooms: dashboard JSON, `DT=1` data frames, the read-only view |
 | `PEANUT.md` | Peanut network research: UDP/PCM protocol, access code, plan for native receive support |
 | `SUBTITLES.md` | archived notes: how the removed live-subtitle feature was implemented |
-| `WEB.md` | local phone/browser remote: server, QR/token, HTTP API, limits |
+| `WEB.md` | archived notes: the brief local phone remote, removed for simplicity |
 | `third_party/ysf/README.md` | provenance of the vendored YSF helpers |
 
 Read `RESEARCH-PHASE2.md` §5 for the WIRES-X wire format, `YSF.md` §8–13 for
@@ -64,15 +64,6 @@ the YSF one, and this file for the condensed summary.
   no session is needed. A third **Last Heard (all)** tab is a local, persistent
   log of each transmission heard on any reflector (callsign, reflector, time;
   `lastheard.json`). See `DATA-ROOMS.md`.
-- **Remote**: starts a token-protected local HTTP server (port 8765) and
-  serves a phone web UI from the Mac, with a QR code. The phone can listen to
-  the decoded PCM (with a red→green LED-style waveform) and control
-  reflector/room selection through a single Connect/Disconnect toggle (with a
-  "tap to start listening" overlay if the page opens while the Mac is already
-  connected). Mac-side room/favorite changes are reflected on the phone.
-  While Remote is active the Mac's local playback is muted. Nothing is
-  published
-  publicly; use the LAN or Tailscale. See `WEB.md`.
 - **Volume** 1×–32× with a soft-knee limiter (the decoder is calibrated to the
   AMBE-3000R and is quiet on desktop speakers), **Mute**, status, source
   callsign and DG-ID.
@@ -160,11 +151,8 @@ app/                 the macOS app
   Settings.swift       local preferences (callsign, gain, access code, target)
   Peanut.swift         Peanut master/room directory (no session yet)
   Favorites.swift      saved reflector+room pairs (favorites.json)
-  RemoteServer.swift   local HTTP/PCM server for the phone UI
-  RemoteWindow.swift   URL, QR code and Start/Stop
   Directory.swift      YSF reflector directory, room lists, "heard" markers
   bridge.h, Info.plist
-app/web/             static phone UI (HTML/CSS/JS) served by the app
 tools/
   ysf_rx.cpp           CLI: gen / rx / selftest / loopback / connect / play
   ysf_dn.{h,cpp}       YSF V/D payload layer (FICH, VCH, DCH)
@@ -180,7 +168,7 @@ artifacts/             ignored: vendor builds, captures, snapshots
 ## 5. Build and run
 
 ```sh
-make                 # builds StringsX.app (fetches/builds mbevocoder)
+make                 # builds StringsX.app (fetches mbevocoder/sherpa deps)
 make run             # opens the app
 make cli             # builds ./ysf_rx
 ```
