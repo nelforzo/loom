@@ -67,8 +67,9 @@ the YSF one, and this file for the condensed summary.
   polls `/api/messages.json` and scrapes `/pictures.php`; nothing is sent and
   no session is needed. A third **Last Heard (all)** tab is a local, persistent
   log of each transmission heard on any reflector (callsign, reflector, time,
-  and the subtitle text when subtitles were enabled; `lastheard.json`). See
-  `DATA-ROOMS.md`.
+  and the subtitle text when subtitles were enabled; `lastheard.json`). The
+  Subtitle column shows the beginning of the text; its **View** button opens
+  the full transcript for that entry. See `DATA-ROOMS.md`.
 - **Volume** 1×–32× with a soft-knee limiter (the decoder is calibrated to the
   AMBE-3000R and is quiet on desktop speakers), **Mute**, status, source
   callsign and DG-ID.
