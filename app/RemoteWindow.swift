@@ -135,7 +135,7 @@ final class RemoteWindowController: NSWindowController {
             status.stringValue = error
         } else {
             status.stringValue = running
-                ? "Remote access is running on your local network."
+                ? "Remote access is running. Local Mac audio is muted."
                 : "Remote access is stopped."
         }
         let address = running ? url() : ""

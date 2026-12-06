@@ -92,9 +92,9 @@ async function refreshStatus() {
   try {
     const status = await (await api('/api/status')).json();
     lastRunning = !!status.running;
-    $('status').textContent = status.running
-      ? (status.activity === 'receiving' ? '● receiving' : '○ idle')
-      : '○ idle';
+    const receiving = status.running && status.activity === 'receiving';
+    $('status').textContent = receiving ? '● receiving' : '○ idle';
+    $('status').className = 'status ' + (receiving ? 'receiving' : 'idle');
     $('source').textContent = status.source || '—';
     updateToggle();
     if (status.host) {
@@ -113,6 +113,7 @@ async function refreshStatus() {
     }
   } catch (error) {
     $('status').textContent = 'offline';
+    $('status').className = 'status idle';
   } finally {
     statusLoading = false;
   }
@@ -230,32 +231,36 @@ async function startListening() {
     showError(error.message);
     return;
   }
-
-  const controller = new AbortController();
-  audio.abort = controller;
   audio.running = true;
+  audio.abort = new AbortController();
+  streamLoop(audio.abort.signal);
+}
 
-  try {
-    const response = await fetch('/stream?token=' + encodeURIComponent(token), { signal: controller.signal });
-    if (!response.ok || !response.body) throw new Error('stream unavailable');
-    const reader = response.body.getReader();
+async function streamLoop(signal) {
+  while (audio.running && !signal.aborted) {
     let leftover = new Uint8Array(0);
-    while (audio.running) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      const bytes = new Uint8Array(leftover.length + value.length);
-      bytes.set(leftover);
-      bytes.set(value, leftover.length);
-      const samples = Math.floor(bytes.length / 2);
-      if (samples === 0) { leftover = bytes; continue; }
-      const pcm = new Int16Array(bytes.buffer, 0, samples);
-      appendPCM(pcm);
-      leftover = bytes.slice(samples * 2);
+    try {
+      const response = await fetch('/stream?token=' + encodeURIComponent(token), { signal });
+      if (!response.ok || !response.body) throw new Error('stream unavailable');
+      const reader = response.body.getReader();
+      while (audio.running && !signal.aborted) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        const bytes = new Uint8Array(leftover.length + value.length);
+        bytes.set(leftover);
+        bytes.set(value, leftover.length);
+        const samples = Math.floor(bytes.length / 2);
+        if (samples === 0) { leftover = bytes; continue; }
+        const pcm = new Int16Array(bytes.buffer, 0, samples);
+        appendPCM(pcm);
+        leftover = bytes.slice(samples * 2);
+      }
+    } catch (error) {
+      if (signal.aborted) break;
     }
-  } catch (error) {
-    if (audio.running) showError(error.message);
-  } finally {
-    stopListening();
+    if (audio.running && !signal.aborted) {
+      await new Promise((resolve) => setTimeout(resolve, 800));
+    }
   }
 }
 
@@ -354,11 +359,18 @@ $('mute').addEventListener('click', () => {
 // If the Mac is already connected when this page opens, the first tap
 // anywhere unlocks audio without needing a separate Listen button.
 window.addEventListener('pointerdown', () => {
+  if (audio.ctx && audio.ctx.state === 'suspended') audio.ctx.resume();
   if (!gestureUnlocked && lastRunning && !audio.running) {
     gestureUnlocked = true;
     startListening();
   }
 }, true);
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && audio.ctx && audio.ctx.state === 'suspended') {
+    audio.ctx.resume();
+  }
+});
 
 if (!token) {
   showError('Open this page from the StringsX QR code.');

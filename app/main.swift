@@ -8,6 +8,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem!
     private var session: Session?
     private var muted = false
+    private var mutedBeforeRemote: Bool?
     private var iconTimer: Timer?
     private var directory: DirectoryWindowController?
     private var dataWindow: DataWindowController?
@@ -492,10 +493,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func startRemote() -> String? {
         let server = ensureRemoteServer()
+        let wasRunning = server.running
         do {
             try server.start()
         } catch {
             return "Cannot start remote access: \(error.localizedDescription)"
+        }
+        if !wasRunning {
+            mutedBeforeRemote = muted
+            muted = true
+            session?.setMuted(true)
+            statusItem.menu?.update()
         }
         session?.setStreamCapture(true)
         startRemotePump()
@@ -506,7 +514,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         remotePumpTimer?.invalidate()
         remotePumpTimer = nil
         session?.setStreamCapture(false)
+        if let previous = mutedBeforeRemote {
+            muted = previous
+            mutedBeforeRemote = nil
+        }
+        session?.setMuted(muted)
         remoteServer?.stop()
+        statusItem.menu?.update()
     }
 
     private func startRemotePump() {
@@ -672,6 +686,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func toggleMute() {
+        guard remoteServer?.running != true else { return }
         muted.toggle()
         session?.setMuted(muted)
     }
@@ -761,9 +776,11 @@ extension AppDelegate: NSMenuDelegate {
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: running ? "Disconnect" : "Connect",
                                 action: #selector(toggleConnection), keyEquivalent: ""))
-        let mute = NSMenuItem(title: muted ? "Unmute" : "Mute",
+        let remoteActive = remoteServer?.running == true
+        let mute = NSMenuItem(title: remoteActive ? "Mute (remote active)"
+                                                   : (muted ? "Unmute" : "Mute"),
                               action: #selector(toggleMute), keyEquivalent: "")
-        mute.isEnabled = running
+        mute.isEnabled = running && !remoteActive
         menu.addItem(mute)
 
         if running {

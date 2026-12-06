@@ -15,8 +15,12 @@ internet.
    (Connect starts the audio stream as well).
 4. Choose a reflector/room; switching while connected changes the stream
    automatically. The same button becomes **Disconnect** and stops both
-   control and audio. The status shows `● receiving` / `○ idle` like the
-   menu-bar app, and a red→green LED-style waveform moves with the audio.
+   control and audio. The status shows a green `● receiving` / dim `○ idle`
+   like the menu-bar app, and a red→green LED-style waveform moves with the
+   audio.
+
+While Remote is active, local playback on the Mac is muted. Stop Remote from
+its window to restore the previous local mute state.
 
 The URL contains a random token. Requests without it get `403`.
 
@@ -102,5 +106,7 @@ small queue.
 - The web UI currently exposes reflector/room selection, a single
   Connect/Disconnect toggle and local mute; favorites and Data & Log are not
   remoted. Volume uses the phone's own controls.
+- The phone stream reconnects automatically if the HTTP stream drops; it also
+  resumes the audio context when the page becomes visible again.
 - One fixed port (8765); no certificate or authentication beyond the token.
 - Tailscale is documented but not automated.
