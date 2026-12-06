@@ -22,10 +22,6 @@ final class CallLinkButton: NSButton {
     var call = ""
 }
 
-final class SubtitleOpenButton: NSButton {
-    var entry: GlobalHeardEntry?
-}
-
 final class DataFeed {
     static let shared = DataFeed()
 
@@ -118,7 +114,6 @@ final class DataWindowController: NSObject, NSTableViewDataSource, NSTableViewDe
     private var imageCache: [URL: NSImage] = [:]
     private let heardTable = NSTableView()
     private var heard: [GlobalHeardEntry] = []
-    private var subtitleWindow: SubtitleWindowController?
     private var host = ""
     private var loadedHost = ""
     private var timer: Timer?
@@ -152,9 +147,8 @@ final class DataWindowController: NSObject, NSTableViewDataSource, NSTableViewDe
         hs.translatesAutoresizingMaskIntoConstraints = false
         hs.hasVerticalScroller = true
         hs.documentView = heardTable
-        for (title, width) in [("Reflector", 155.0), ("Call", 85.0),
-                               ("DG-ID", 45.0), ("Heard", 125.0),
-                               ("Subtitle", 280.0), ("View", 42.0)] {
+        for (title, width) in [("Reflector", 210.0), ("Call", 110.0),
+                               ("DG-ID", 60.0), ("Heard", 180.0)] {
             let col = NSTableColumn(identifier: .init(title))
             col.title = title
             col.width = width
@@ -435,12 +429,6 @@ final class DataWindowController: NSObject, NSTableViewDataSource, NSTableViewDe
         }
     }
 
-    @objc private func openSubtitle(_ sender: SubtitleOpenButton) {
-        guard let entry = sender.entry else { return }
-        if subtitleWindow == nil { subtitleWindow = SubtitleWindowController() }
-        subtitleWindow?.show(entry: entry)
-    }
-
     @objc private func openSelectedPicture() {
         let row = picturesTable.selectedRow
         guard row >= 0, row < pictures.count else { return }
@@ -461,30 +449,10 @@ final class DataWindowController: NSObject, NSTableViewDataSource, NSTableViewDe
             guard row < heard.count else { return nil }
             let e = heard[row]
             if tableColumn?.identifier.rawValue == "Call" { return callLink(e.call) }
-            if tableColumn?.identifier.rawValue == "View" {
-                let button = SubtitleOpenButton()
-                button.entry = e
-                button.isBordered = false
-                button.font = NSFont.systemFont(ofSize: 11)
-                button.target = self
-                button.action = #selector(openSubtitle(_:))
-                let hasText = !(e.subtitle ?? "").isEmpty
-                button.isEnabled = hasText
-                button.toolTip = hasText ? "Open full subtitle" : "No subtitle for this entry"
-                button.attributedTitle = NSAttributedString(
-                    string: "View",
-                    attributes: [
-                        .font: NSFont.systemFont(ofSize: 11),
-                        .foregroundColor: hasText ? NSColor.linkColor : NSColor.tertiaryLabelColor,
-                        .underlineStyle: hasText ? NSUnderlineStyle.single.rawValue : 0,
-                    ])
-                return button
-            }
             let text: String
             switch tableColumn?.identifier.rawValue {
             case "Reflector": text = e.reflector
             case "DG-ID": text = e.dgid >= 0 ? "\(e.dgid)" : "—"
-            case "Subtitle": text = e.subtitle ?? ""
             default: text = heardTime.string(from: Date(timeIntervalSince1970: e.date))
             }
             let cell = NSTextField(labelWithString: text)
@@ -552,92 +520,5 @@ final class DataWindowController: NSObject, NSTableViewDataSource, NSTableViewDe
             }
         }
         return cell
-    }
-}
-
-final class SubtitleWindowController: NSWindowController {
-    private let meta = NSTextField(labelWithString: "")
-    private let textView = NSTextView()
-
-    init() {
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 360),
-                              styleMask: [.titled, .closable, .resizable],
-                              backing: .buffered, defer: false)
-        window.title = "Subtitle"
-        window.isReleasedWhenClosed = false
-        super.init(window: window)
-
-        let content = NSView()
-        window.contentView = content
-
-        meta.font = NSFont.systemFont(ofSize: 11)
-        meta.textColor = .secondaryLabelColor
-        meta.lineBreakMode = .byTruncatingTail
-        meta.translatesAutoresizingMaskIntoConstraints = false
-        content.addSubview(meta)
-
-        textView.isEditable = false
-        textView.isSelectable = true
-        textView.isRichText = false
-        textView.font = NSFont.systemFont(ofSize: 15)
-        textView.textContainerInset = NSSize(width: 8, height: 8)
-        textView.isVerticallyResizable = true
-        textView.isHorizontallyResizable = false
-        textView.autoresizingMask = [.width]
-        textView.minSize = NSSize(width: 0, height: 0)
-        textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude,
-                                  height: CGFloat.greatestFiniteMagnitude)
-        textView.textContainer?.widthTracksTextView = true
-        textView.textContainer?.containerSize = NSSize(width: 0,
-                                                       height: CGFloat.greatestFiniteMagnitude)
-        textView.frame = NSRect(x: 0, y: 0, width: 520, height: 280)
-
-        let scroll = NSScrollView()
-        scroll.hasVerticalScroller = true
-        scroll.documentView = textView
-        scroll.translatesAutoresizingMaskIntoConstraints = false
-        content.addSubview(scroll)
-
-        let copy = NSButton(title: "Copy", target: self, action: #selector(copyText))
-        copy.translatesAutoresizingMaskIntoConstraints = false
-        content.addSubview(copy)
-
-        NSLayoutConstraint.activate([
-            meta.topAnchor.constraint(equalTo: content.topAnchor, constant: 12),
-            meta.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12),
-            meta.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12),
-
-            scroll.topAnchor.constraint(equalTo: meta.bottomAnchor, constant: 8),
-            scroll.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12),
-            scroll.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12),
-            scroll.bottomAnchor.constraint(equalTo: copy.topAnchor, constant: -8),
-
-            copy.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12),
-            copy.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -10),
-        ])
-    }
-
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-
-    func show(entry: GlobalHeardEntry) {
-        let reflector = DirectoryStore.shared.reflector(forKey: entry.reflector)?.label
-            ?? entry.reflector
-        var parts = [reflector, entry.call]
-        if entry.dgid >= 0 { parts.append("DG-ID \(entry.dgid)") }
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
-        parts.append(formatter.string(from: Date(timeIntervalSince1970: entry.date)))
-        meta.stringValue = parts.joined(separator: " · ")
-        textView.string = entry.subtitle ?? ""
-        window?.title = "Subtitle — \(entry.call)"
-        window?.center()
-        showWindow(nil)
-        window?.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
-    }
-
-    @objc private func copyText() {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(textView.string, forType: .string)
     }
 }

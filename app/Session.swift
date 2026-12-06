@@ -91,10 +91,6 @@ protocol Session: AnyObject {
     func setMuted(_ muted: Bool)
     func setGain(_ gain: Double)
     func setRoom(_ room: RoomRef)
-
-    /// Tap decoded 8 kHz PCM for the subtitle recognizer.
-    func setSubtitleCapture(_ enabled: Bool)
-    func readSubtitlePCM(into buffer: UnsafeMutablePointer<Int16>, max: Int) -> Int
 }
 
 /// YSF receive session backed by the C core.
@@ -180,20 +176,9 @@ final class YsfSession: Session {
     var frames: Int { core.map { Int(ysf_get_frames($0)) } ?? 0 }
     var overCount: Int { core.map { Int(ysf_get_overs($0)) } ?? 0 }
 
-    func setSubtitleCapture(_ enabled: Bool) {
-        if let core { ysf_set_subtitle_capture(core, enabled ? 1 : 0) }
-    }
-
-    func readSubtitlePCM(into buffer: UnsafeMutablePointer<Int16>, max: Int) -> Int {
-        guard let core else { return 0 }
-        return Int(ysf_read_subtitle_pcm(core, buffer, Int32(max)))
-    }
 
     var currentRoomID: RoomID? {
         guard let core else { return nil }
-        // ysf_get_room only reflects a room this client explicitly announced.
-        // A heard DG-ID is not a selection and would make the same default
-        // room look like different rooms, so do not infer from it.
         let announced = Int(ysf_get_room(core))
         return announced >= 0 ? .dgid(announced) : .defaultRoom
     }

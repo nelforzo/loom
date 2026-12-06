@@ -334,11 +334,8 @@ unchanged.
   `heard.json` (same directory), and the list sorts recently-heard first.
   Individual transmissions from every reflector are kept in `lastheard.json`
   and shown in the Data & Log window's **Last Heard (all)** tab, with callsign,
-  reflector, time and (when subtitles are enabled) the recognized text. The
-  Subtitle column shows the start of the text and a View button opens the full
-  text for that entry. A new
-  over is detected by a callsign change or a >2 s gap in payloads. Nothing is
-  uploaded and no dashboard is scraped.
+  reflector and time. A new over is detected by a callsign change or a >2 s gap
+  in payloads. Nothing is uploaded and no dashboard is scraped.
 
 ## 12. Rooms and DG-ID (research result)
 

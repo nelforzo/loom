@@ -24,6 +24,7 @@ registered, no credentials are stored, and nothing is distributed.
 | `YSF.md` | the YSF track: validation, protocol, app, rooms, decisions |
 | `DATA-ROOMS.md` | text-message and picture rooms: dashboard JSON, `DT=1` data frames, the read-only view |
 | `PEANUT.md` | Peanut network research: UDP/PCM protocol, access code, plan for native receive support |
+| `SUBTITLES.md` | archived notes: how the removed live-subtitle feature was implemented |
 | `third_party/ysf/README.md` | provenance of the vendored YSF helpers |
 
 Read `RESEARCH-PHASE2.md` §5 for the WIRES-X wire format, `YSF.md` §8–13 for
@@ -56,20 +57,12 @@ the YSF one, and this file for the condensed summary.
 - Calm activity cue: the status icon pulses by reverse-video inversion while
   datagrams arrive, and the menu shows a fixed-width receiving/idle line;
   datagram/frame totals are in the icon tooltip.
-- **Subtitles (English)**: optional live captions in a click-through strip
-  centred below the menu bar, limited to 50% of the screen width, with a
-  pinned callsign and a scrolling ticker. A locally run sherpa-onnx streaming
-  **English** model (Kroko, ~72 MB, CC-BY-SA) consumes the decoded 8 kHz PCM on
-  the CPU; `make subtitles-model` downloads it once. Japanese is deferred;
-  ASR accuracy on radio audio is best-effort.
 - **Data & Log**: read-only view of a YSF/Pa7lim reflector's data rooms — the
   text-message tail and the picture gallery published by the dashboard. It
   polls `/api/messages.json` and scrapes `/pictures.php`; nothing is sent and
   no session is needed. A third **Last Heard (all)** tab is a local, persistent
-  log of each transmission heard on any reflector (callsign, reflector, time,
-  and the subtitle text when subtitles were enabled; `lastheard.json`). The
-  Subtitle column shows the beginning of the text; its **View** button opens
-  the full transcript for that entry. See `DATA-ROOMS.md`.
+  log of each transmission heard on any reflector (callsign, reflector, time;
+  `lastheard.json`). See `DATA-ROOMS.md`.
 - **Volume** 1×–32× with a soft-knee limiter (the decoder is calibrated to the
   AMBE-3000R and is quiet on desktop speakers), **Mute**, status, source
   callsign and DG-ID.
@@ -157,15 +150,12 @@ app/                 the macOS app
   Settings.swift       local preferences (callsign, gain, access code, target)
   Peanut.swift         Peanut master/room directory (no session yet)
   Favorites.swift      saved reflector+room pairs (favorites.json)
-  Subtitles.swift      caption panel
-  subtitles_asr.{h,cpp} sherpa-onnx streaming ASR + PCM tap
   Directory.swift      YSF reflector directory, room lists, "heard" markers
   bridge.h, Info.plist
 tools/
   ysf_rx.cpp           CLI: gen / rx / selftest / loopback / connect / play
   ysf_dn.{h,cpp}       YSF V/D payload layer (FICH, VCH, DCH)
   wiresx_codec.py      WIRES-X blob decoders + topology snapshot
-  fetch_subtitle_model.sh  downloads the sherpa-onnx subtitle model
   *_selftest.sh        reproducible tests (see §6)
 third_party/ysf/       vendored convolution, Golay, CRC, FICH (GPL-2.0+)
 stringsx_glass.png     icon artwork (Makefile builds AppIcon.icns)
@@ -180,7 +170,6 @@ artifacts/             ignored: vendor builds, captures, snapshots
 make                 # builds StringsX.app (fetches mbevocoder/sherpa deps)
 make run             # opens the app
 make cli             # builds ./ysf_rx
-make subtitles-model # downloads the ~72 MB English Kroko subtitle model
 ```
 
 Requirements: macOS with Command Line Tools, CMake, `git`. SwiftUI macros are

@@ -10,15 +10,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var iconTimer: Timer?
     private var directory: DirectoryWindowController?
     private var dataWindow: DataWindowController?
-    private lazy var subtitlePanel = SubtitlePanel()
-    private var subtitleAsr: OpaquePointer?
-    private var subtitlePumpTimer: Timer?
-    private var subtitleHideTimer: Timer?
-    private var subtitleLastText = ""
-    private var subtitleSpeaker = ""
-    private var subtitleLoading = false
-    private var lastSubtitleUIUpdate = Date.distantPast
-    private var subtitleGeneration = 0
     private var notedKey: String?
     private var lastLoggedSource = ""
     private var lastLoggedOver = 0
@@ -81,9 +72,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // than bare addresses (and the directory is ready when opened).
         DirectoryStore.shared.load {}
 
-        if settings.subtitlesEnabled {
-            startSubtitles(alertOnMissing: false)
-        }
     }
 
     /// Reflector name for the current address, when the directory knows it.
@@ -106,10 +94,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        stopSubtitles()
-        LastHeardStore.shared.flush()
         session?.stop()
-        subtitlePanel.hidePanel()
     }
 
     private func icon(_ name: String) -> NSImage? {
@@ -188,8 +173,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// Append a Last Heard row when a new over starts. Also called from the
-    /// subtitle pump so text never arrives before its row exists.
+    /// Append a Last Heard row when a new over starts.
     @discardableResult
     private func logCurrentOverIfNeeded() -> String? {
         guard running, (session?.packets ?? 0) > 0 else { return nil }
@@ -278,9 +262,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         newSession.setGain(gain)
         if newSession.start() {
             session = newSession
-            if settings.subtitlesEnabled, subtitleAsr != nil {
-                newSession.setSubtitleCapture(true)
-            }
             ensureRooms()
         } else {
             let alert = NSAlert()
@@ -466,161 +447,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         dataWindow?.show(host: host)
     }
 
-    @objc private func toggleSubtitles() {
-        settings.subtitlesEnabled.toggle()
-        if settings.subtitlesEnabled {
-            startSubtitles(alertOnMissing: true)
-        } else {
-            stopSubtitles()
-        }
-        statusItem.menu?.update()
-    }
-
-    private var subtitleModelDir: String {
-        FileManager.default.urls(for: .applicationSupportDirectory,
-                                 in: .userDomainMask)[0]
-            .appendingPathComponent("StringsX/models/sherpa-onnx-streaming-en")
-            .path
-    }
-
-    private func subtitleModelPresent() -> Bool {
-        let fm = FileManager.default
-        return ["encoder.onnx", "decoder.onnx", "joiner.onnx", "tokens.txt"]
-            .allSatisfy { fm.fileExists(atPath: subtitleModelDir + "/" + $0) }
-    }
-
-    private func startSubtitles(alertOnMissing: Bool) {
-        guard subtitleAsr == nil, !subtitleLoading else { return }
-        guard subtitleModelPresent() else {
-            settings.subtitlesEnabled = false
-            statusItem.menu?.update()
-            guard alertOnMissing else { return }
-            let alert = NSAlert()
-            alert.messageText = "Subtitles model not installed"
-            alert.informativeText = "Run tools/fetch_subtitle_model.sh (or make "
-                + "subtitles-model) to download the ~72 MB English model, then enable "
-                + "Subtitles again."
-            alert.runModal()
-            return
-        }
-
-        subtitleLoading = true
-        subtitleGeneration += 1
-        let generation = subtitleGeneration
-        let dir = subtitleModelDir
-        subtitlePanel.show(station: "", text: "Loading subtitles model…",
-                           on: statusItem.button?.window?.screen)
-
-        DispatchQueue.global(qos: .utility).async { [weak self] in
-            let handle = dir.withCString { subtitle_asr_create($0, 2) }
-            DispatchQueue.main.async {
-                guard let self else {
-                    if let handle { subtitle_asr_destroy(handle) }
-                    return
-                }
-                guard generation == self.subtitleGeneration,
-                      self.settings.subtitlesEnabled else {
-                    if let handle { subtitle_asr_destroy(handle) }
-                    return
-                }
-                self.subtitleLoading = false
-                guard let handle else {
-                    self.settings.subtitlesEnabled = false
-                    self.subtitlePanel.hidePanel()
-                    self.statusItem.menu?.update()
-                    if alertOnMissing {
-                        let alert = NSAlert()
-                        alert.messageText = "Could not load the subtitles model"
-                        alert.informativeText = "Check that all four model files are in "
-                            + self.subtitleModelDir
-                        alert.runModal()
-                    }
-                    return
-                }
-                self.subtitleAsr = handle
-                self.session?.setSubtitleCapture(true)
-                self.startSubtitlePump()
-                self.subtitlePanel.show(station: "", text: "Subtitles ready",
-                                        on: self.statusItem.button?.window?.screen)
-                self.scheduleSubtitleHide(after: 1.5)
-            }
-        }
-    }
-
-    private func stopSubtitles() {
-        subtitleGeneration += 1
-        subtitleLoading = false
-        subtitlePumpTimer?.invalidate()
-        subtitlePumpTimer = nil
-        subtitleHideTimer?.invalidate()
-        subtitleHideTimer = nil
-        session?.setSubtitleCapture(false)
-        if let asr = subtitleAsr {
-            subtitle_asr_destroy(asr)
-            subtitleAsr = nil
-        }
-        subtitleLastText = ""
-        subtitleSpeaker = ""
-        subtitlePanel.hidePanel()
-    }
-
-    private func startSubtitlePump() {
-        guard subtitlePumpTimer == nil else { return }
-        let timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) {
-            [weak self] _ in self?.pumpSubtitles()
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        subtitlePumpTimer = timer
-    }
-
-    private func pumpSubtitles() {
-        guard let asr = subtitleAsr, let session else { return }
-        let speaker = session.source.trimmingCharacters(in: .whitespaces)
-        if !speaker.isEmpty, speaker != subtitleSpeaker {
-            subtitleSpeaker = speaker
-            subtitleLastText = ""
-            subtitle_asr_reset(asr)
-            subtitlePanel.clear(station: speaker)
-            return
-        }
-
-        var pcm = [Int16](repeating: 0, count: 1600)
-        let n = pcm.withUnsafeMutableBufferPointer { buf in
-            session.readSubtitlePCM(into: buf.baseAddress!, max: buf.count)
-        }
-        if n > 0 {
-            pcm.withUnsafeBufferPointer { buf in
-                subtitle_asr_push(asr, buf.baseAddress!, Int32(n))
-            }
-        }
-
-        var text = [CChar](repeating: 0, count: 512)
-        subtitle_asr_get_text(asr, &text, 512)
-        let recognized = String(cString: text)
-        guard !recognized.isEmpty else { return }
-        if recognized != subtitleLastText {
-            subtitleLastText = recognized
-            subtitlePanel.show(station: subtitleSpeaker, text: recognized,
-                               on: statusItem.button?.window?.screen)
-            scheduleSubtitleHide(after: 6.0)
-            if let key = logCurrentOverIfNeeded() {
-                LastHeardStore.shared.updateLatestSubtitle(key: key, subtitle: recognized)
-                if let window = dataWindow, window.isShowing,
-                   Date().timeIntervalSince(lastSubtitleUIUpdate) > 0.5 {
-                    window.reloadLastHeard()
-                    lastSubtitleUIUpdate = Date()
-                }
-            }
-        }
-    }
-
-    private func scheduleSubtitleHide(after delay: TimeInterval) {
-        subtitleHideTimer?.invalidate()
-        subtitleHideTimer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) {
-            [weak self] _ in self?.subtitlePanel.hidePanel()
-        }
-    }
-
     @objc private func toggleMute() {
         muted.toggle()
         session?.setMuted(muted)
@@ -731,11 +557,6 @@ extension AppDelegate: NSMenuDelegate {
             volumeItem.submenu = volumeMenu
             menu.addItem(volumeItem)
         }
-
-        let subtitles = NSMenuItem(title: "Subtitles (English)", action: #selector(toggleSubtitles),
-                                   keyEquivalent: "")
-        subtitles.state = settings.subtitlesEnabled ? .on : .off
-        menu.addItem(subtitles)
 
         menu.addItem(.separator())
 

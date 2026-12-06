@@ -3,8 +3,6 @@
 #ifndef YSF_CORE_H
 #define YSF_CORE_H
 
-#include <stdint.h>
-
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -29,10 +27,6 @@ int      ysf_get_packets(YsfCore*);
 int      ysf_get_frames(YsfCore*);
 /* Count of detected transmissions (callsign changes and gaps). */
 int      ysf_get_overs(YsfCore*);
-
-/* Tap decoded 8 kHz PCM for subtitles. */
-void     ysf_set_subtitle_capture(YsfCore*, int enabled);
-int      ysf_read_subtitle_pcm(YsfCore*, int16_t* out, int max);
 int      ysf_get_dgid(YsfCore*);
 /* Copy a NUL-terminated snapshot into buf; never returns NULL. */
 void     ysf_get_status(YsfCore*, char* buf, int n);
