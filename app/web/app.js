@@ -2,6 +2,9 @@ const token = new URLSearchParams(location.search).get('token') || '';
 const $ = (id) => document.getElementById(id);
 let reflectors = [];
 let statusTimer = null;
+let lastRunning = false;
+let busy = false;
+let gestureUnlocked = false;
 let roomTouched = false;
 let reflectorTouched = false;
 let statusLoading = false;
@@ -13,7 +16,6 @@ const audio = {
   abort: null,
   running: false,
   muted: false,
-  level: 1,
   queue: new Float32Array(0),
   pos: 0,
   ratio: 1,
@@ -73,14 +75,26 @@ async function loadRooms(host, selected) {
   }
 }
 
+function updateToggle() {
+  if (busy) return;
+  const toggle = $('toggle');
+  toggle.textContent = lastRunning ? 'Disconnect' : 'Connect';
+  toggle.classList.toggle('primary', !lastRunning);
+  toggle.classList.toggle('danger', lastRunning);
+}
+
 async function refreshStatus() {
   if (statusLoading) return;
   statusLoading = true;
   try {
     const status = await (await api('/api/status')).json();
-    $('status').textContent = status.running ? status.status : 'idle';
+    lastRunning = !!status.running;
+    $('status').textContent = status.running
+      ? (status.activity === 'receiving' ? '● receiving' : '○ idle')
+      : '○ idle';
     $('source').textContent = status.source || '—';
     $('roomnow').textContent = status.roomName || 'Default room';
+    updateToggle();
     if (status.host) {
       const match = reflectors.find((r) => r.host === status.host && r.port === status.port);
       if (match) {
@@ -118,13 +132,27 @@ async function connect() {
     reflectorTouched = false;
     roomTouched = false;
   }
-  await refreshStatus();
 }
 
 async function disconnect() {
   await command({ cmd: 'disconnect' });
   stopListening();
-  await refreshStatus();
+}
+
+async function toggleConnection() {
+  if (busy) return;
+  busy = true;
+  const toggle = $('toggle');
+  toggle.disabled = true;
+  try {
+    if (lastRunning) await disconnect();
+    else await connect();
+  } finally {
+    busy = false;
+    toggle.disabled = false;
+    await refreshStatus();
+    updateToggle();
+  }
 }
 
 function appendPCM(pcm) {
@@ -178,7 +206,7 @@ function createProcessor() {
   };
 
   audio.gain = ctx.createGain();
-  audio.gain.gain.value = audio.muted ? 0 : audio.level;
+  audio.gain.gain.value = audio.muted ? 0 : 1;
   node.connect(audio.gain).connect(ctx.destination);
   audio.node = node;
 }
@@ -232,12 +260,6 @@ function stopListening() {
   audio.pos = 0;
 }
 
-function updateVolume() {
-  const percent = Number($('volume').value);
-  audio.level = percent / 100;
-  if (audio.gain) audio.gain.gain.value = audio.muted ? 0 : audio.level;
-}
-
 $('reflector').addEventListener('change', async () => {
   reflectorTouched = true;
   const value = JSON.parse($('reflector').value || 'null');
@@ -251,14 +273,21 @@ $('room').addEventListener('change', async () => {
   if (audio.running) await connect();
 });
 
-$('connect').addEventListener('click', connect);
-$('disconnect').addEventListener('click', disconnect);
+$('toggle').addEventListener('click', toggleConnection);
 $('mute').addEventListener('click', () => {
   audio.muted = !audio.muted;
   $('mute').textContent = audio.muted ? 'Unmute' : 'Mute';
-  if (audio.gain) audio.gain.gain.value = audio.muted ? 0 : audio.level;
+  if (audio.gain) audio.gain.gain.value = audio.muted ? 0 : 1;
 });
-$('volume').addEventListener('input', updateVolume);
+
+// If the Mac is already connected when this page opens, the first tap
+// anywhere unlocks audio without needing a separate Listen button.
+window.addEventListener('pointerdown', () => {
+  if (!gestureUnlocked && lastRunning && !audio.running) {
+    gestureUnlocked = true;
+    startListening();
+  }
+}, true);
 
 if (!token) {
   showError('Open this page from the StringsX QR code.');

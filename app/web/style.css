@@ -25,10 +25,9 @@ select { width: 100%; min-height: 42px; border-radius: 10px; border: 1px solid v
 .actions { display: flex; gap: 8px; margin-top: 12px; }
 button { flex: 1; min-height: 44px; border-radius: 11px; border: 1px solid var(--line); background: #1a2740; color: var(--text); font-size: 15px; }
 button.primary { background: var(--accent); border-color: var(--accent); color: #04101f; font-weight: 600; }
+button.danger { background: #3a2230; border-color: #6b3a4a; color: #ffd9e0; }
 button:active { transform: scale(.99); }
 .live { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .value { font-size: 17px; margin-top: 4px; word-break: break-word; }
-.volume { display: block; color: var(--muted); font-size: 13px; margin-top: 14px; }
-.volume input { width: 100%; margin-top: 8px; accent-color: var(--accent); }
 .error { color: var(--danger); min-height: 1.2em; font-size: 14px; }
 .hint { color: var(--muted); font-size: 12px; text-align: center; margin-top: 18px; }

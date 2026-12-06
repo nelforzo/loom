@@ -575,6 +575,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             "dgid": room?.dgid ?? -1,
             "muted": muted,
             "gain": gain,
+            "activity": receiving ? "receiving" : "idle",
         ]
     }
 

@@ -66,8 +66,8 @@ the YSF one, and this file for the condensed summary.
   `lastheard.json`). See `DATA-ROOMS.md`.
 - **Remote**: starts a token-protected local HTTP server (port 8765) and
   serves a phone web UI from the Mac, with a QR code. The phone can listen to
-  the decoded PCM and control reflector/room selection (Connect starts the
-  phone audio; Disconnect stops it). Nothing is published
+  the decoded PCM and control reflector/room selection through a single
+  Connect/Disconnect toggle. Nothing is published
   publicly; use the LAN or Tailscale. See `WEB.md`.
 - **Volume** 1×–32× with a soft-knee limiter (the decoder is calibrated to the
   AMBE-3000R and is quiet on desktop speakers), **Mute**, status, source

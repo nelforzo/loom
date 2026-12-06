@@ -14,7 +14,9 @@ internet.
 3. Open/scan that URL on a phone on the same LAN and press **Connect**
    (Connect starts the audio stream as well).
 4. Choose a reflector/room; switching while connected changes the stream
-   automatically. **Disconnect** stops both control and audio.
+   automatically. The same button becomes **Disconnect** and stops both
+   control and audio. The status shows `● receiving` / `○ idle` like the
+   menu-bar app.
 
 The URL contains a random token. Requests without it get `403`.
 
@@ -97,7 +99,8 @@ small queue.
 - `ScriptProcessorNode` is deprecated, though widely supported.
 - The audio path uses streaming `fetch`; if a particular Safari version
   buffers it, the next step is a WebSocket variant of `/stream`.
-- The web UI currently exposes reflector/room/connect and local volume/mute
-  only; favorites and Data & Log are not remoted.
+- The web UI currently exposes reflector/room selection, a single
+  Connect/Disconnect toggle and local mute; favorites and Data & Log are not
+  remoted. Volume uses the phone's own controls.
 - One fixed port (8765); no certificate or authentication beyond the token.
 - Tailscale is documented but not automated.
