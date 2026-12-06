@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 
 // Menu-bar app built on AppKit: the Command Line Tools install here has no
 // SwiftUIMacros plugin, so SwiftUI's @State/@Published are unavailable.
@@ -10,6 +11,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var iconTimer: Timer?
     private var directory: DirectoryWindowController?
     private var dataWindow: DataWindowController?
+    private var remoteServer: RemoteServer?
+    private var remoteWindow: RemoteWindowController?
+    private var remotePumpTimer: Timer?
     private var notedKey: String?
     private var lastLoggedSource = ""
     private var lastLoggedOver = 0
@@ -94,6 +98,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        stopRemote()
         session?.stop()
     }
 
@@ -262,6 +267,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         newSession.setGain(gain)
         if newSession.start() {
             session = newSession
+            if remoteServer?.running == true {
+                newSession.setStreamCapture(true)
+            }
             ensureRooms()
         } else {
             let alert = NSAlert()
@@ -445,6 +453,218 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func openData() {
         if dataWindow == nil { dataWindow = DataWindowController() }
         dataWindow?.show(host: host)
+    }
+
+    @objc private func openRemote() {
+        if remoteWindow == nil {
+            let window = RemoteWindowController()
+            window.onStart = { [weak self] in self?.startRemote() ?? "Remote unavailable" }
+            window.onStop = { [weak self] in self?.stopRemote() }
+            window.isRunning = { [weak self] in self?.remoteServer?.running ?? false }
+            window.url = { [weak self] in self?.remoteURL() ?? "" }
+            window.ipURL = { [weak self] in self?.remoteIPURL() ?? "" }
+            remoteWindow = window
+        }
+        remoteWindow?.show()
+    }
+
+    private func ensureRemoteServer() -> RemoteServer {
+        if let remoteServer { return remoteServer }
+        let root = Bundle.main.resourceURL?.appendingPathComponent("remote")
+            ?? URL(fileURLWithPath: "app/web")
+        let server = RemoteServer(token: settings.remoteToken, port: 8765, webRoot: root)
+        server.statusProvider = { [weak self] in self?.remoteStatus() ?? [:] }
+        server.reflectorProvider = { [weak self] in self?.remoteReflectors() ?? [] }
+        server.roomsProvider = { host, done in
+            DirectoryStore.shared.loadRooms(host: host) { rooms in
+                done(rooms.map { room in
+                    ["dgid": room.dgid ?? -1, "name": room.name,
+                     "description": room.description]
+                })
+            }
+        }
+        server.commandHandler = { [weak self] command in
+            self?.handleRemoteCommand(command) ?? ["error": "unavailable"]
+        }
+        remoteServer = server
+        return server
+    }
+
+    private func startRemote() -> String? {
+        let server = ensureRemoteServer()
+        do {
+            try server.start()
+        } catch {
+            return "Cannot start remote access: \(error.localizedDescription)"
+        }
+        session?.setStreamCapture(true)
+        startRemotePump()
+        return nil
+    }
+
+    private func stopRemote() {
+        remotePumpTimer?.invalidate()
+        remotePumpTimer = nil
+        session?.setStreamCapture(false)
+        remoteServer?.stop()
+    }
+
+    private func startRemotePump() {
+        guard remotePumpTimer == nil else { return }
+        let timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) {
+            [weak self] _ in self?.pumpRemote()
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        remotePumpTimer = timer
+    }
+
+    private func pumpRemote() {
+        guard let server = remoteServer, let session else { return }
+        var pcm = [Int16](repeating: 0, count: 800)
+        let n = pcm.withUnsafeMutableBufferPointer { buffer in
+            session.readStreamPCM(into: buffer.baseAddress!, max: buffer.count)
+        }
+        if n > 0 { server.broadcast(Array(pcm[0..<n])) }
+    }
+
+    private func remoteURL() -> String {
+        let name = ProcessInfo.processInfo.hostName
+        return "http://\(name):8765/?token=\(settings.remoteToken)"
+    }
+
+    private func remoteIPURL() -> String {
+        guard let ip = lanAddress() else {
+            return "If the .local name does not resolve, use the Mac's LAN IP."
+        }
+        return "LAN: http://\(ip):8765/?token=\(settings.remoteToken)"
+    }
+
+    private func lanAddress() -> String? {
+        var ifaddr: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&ifaddr) == 0, let first = ifaddr else { return nil }
+        defer { freeifaddrs(ifaddr) }
+        var pointer: UnsafeMutablePointer<ifaddrs>? = first
+        while let current = pointer {
+            let flags = Int32(current.pointee.ifa_flags)
+            if flags & IFF_UP != 0, flags & IFF_LOOPBACK == 0,
+               let address = current.pointee.ifa_addr,
+               address.pointee.sa_family == UInt8(AF_INET) {
+                var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+                if getnameinfo(address, socklen_t(address.pointee.sa_len),
+                               &host, socklen_t(host.count), nil, 0,
+                               NI_NUMERICHOST) == 0 {
+                    let value = String(cString: host)
+                    if !value.hasPrefix("169.254.") { return value }
+                }
+            }
+            pointer = current.pointee.ifa_next
+        }
+        return nil
+    }
+
+    private func remoteStatus() -> [String: Any] {
+        let room = currentRoomRef()
+        return [
+            "running": running,
+            "status": running ? (session?.status ?? "idle") : "idle",
+            "source": session?.source ?? "",
+            "host": host,
+            "port": port,
+            "callsign": callsign,
+            "roomName": room?.name ?? "Default room",
+            "dgid": room?.dgid ?? -1,
+            "muted": muted,
+            "gain": gain,
+        ]
+    }
+
+    private func remoteReflectors() -> [[String: Any]] {
+        DirectoryStore.shared.items.map {
+            ["id": $0.id, "name": $0.name, "note": $0.note,
+             "host": $0.host, "port": $0.port]
+        }
+    }
+
+    private func remoteRoom(_ value: Any?) -> RoomRef? {
+        if let dgid = value as? Int { return roomRef(dgid: dgid) }
+        if let text = value as? String {
+            if text == "default" {
+                return RoomRef(id: .defaultRoom, name: "Default room", description: "")
+            }
+            if let dgid = Int(text) { return roomRef(dgid: dgid) }
+        }
+        return nil
+    }
+
+    private func roomRef(dgid: Int) -> RoomRef {
+        rooms.first(where: { $0.dgid == dgid })
+            ?? RoomRef(id: .dgid(dgid), name: "DG-ID \(dgid)", description: "")
+    }
+
+    private func handleRemoteCommand(_ command: [String: Any]) -> [String: Any] {
+        guard let name = command["cmd"] as? String else {
+            return ["error": "missing cmd"]
+        }
+        switch name {
+        case "connect":
+            guard !callsign.isEmpty else {
+                return ["error": "Set a callsign on the Mac first."]
+            }
+            guard let h = command["host"] as? String, !h.isEmpty,
+                  let p = command["port"] as? Int else {
+                return ["error": "missing host/port"]
+            }
+            let newTarget = NetworkTarget.ysf(host: h, port: p)
+            if let room = remoteRoom(command["room"]) {
+                settings.setRoomID(room.id, for: newTarget)
+            }
+            if running, target == newTarget {
+                if let room = remoteRoom(command["room"]) {
+                    if case .defaultRoom = room.id {
+                        start(target: newTarget)
+                    } else {
+                        session?.setRoom(room)
+                    }
+                }
+                return ["ok": true]
+            }
+            start(target: newTarget)
+            return ["ok": true]
+        case "disconnect":
+            session?.stop()
+            session = nil
+            notedKey = nil
+            statusItem.menu?.update()
+            refreshIcon()
+            return ["ok": true]
+        case "room":
+            guard let room = remoteRoom(command["room"]) else {
+                return ["error": "invalid room"]
+            }
+            settings.setRoomID(room.id, for: target)
+            if case .defaultRoom = room.id {
+                if running { start(target: target) }
+            } else {
+                session?.setRoom(room)
+            }
+            return ["ok": true]
+        case "mute":
+            if let value = command["value"] as? Bool {
+                muted = value
+                session?.setMuted(value)
+                return ["ok": true]
+            }
+            return ["error": "invalid mute"]
+        case "volume":
+            if let value = command["value"] as? Double {
+                gain = value
+                session?.setGain(value)
+                return ["ok": true]
+            }
+            return ["error": "invalid volume"]
+        default:
+            return ["error": "unknown cmd"]
+        }
     }
 
     @objc private func toggleMute() {
@@ -682,6 +902,8 @@ extension AppDelegate: NSMenuDelegate {
 
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Data & Log", action: #selector(openData),
+                                keyEquivalent: ""))
+        menu.addItem(NSMenuItem(title: "Remote…", action: #selector(openRemote),
                                 keyEquivalent: ""))
         let callItem = NSMenuItem(title: "Callsign: \(callsign.isEmpty ? "—" : callsign)",
                                   action: #selector(editCallsign), keyEquivalent: "")

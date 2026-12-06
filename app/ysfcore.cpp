@@ -18,6 +18,7 @@
 #include <cctype>
 #include <chrono>
 #include <cstring>
+#include <deque>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -31,6 +32,9 @@ struct YsfCore {
     std::atomic<int> packets{0};
     std::atomic<int> frames{0};
     std::atomic<int> overs{0};
+    std::atomic<bool> streamCapture{false};
+    std::mutex streamMutex;
+    std::deque<int16_t> streamPcm;
     std::atomic<int> delay{3};
     std::atomic<int> pendingRoom{-1};
     std::atomic<int> room{-1};
@@ -79,6 +83,24 @@ struct YsfCore {
             return;
         }
         const auto& info = decoder.lastInfo();
+
+        if (streamCapture) {
+            constexpr size_t kSamples = eng::kBlocks * eng::kFrameSamples;
+            float peak = 0.0f;
+            for (size_t i = 0; i < kSamples; ++i)
+                peak = std::max(peak, std::fabs(float(out[i])));
+            const float g = peak > 0.0f ? std::min(8.0f, 16000.0f / peak) : 1.0f;
+            int16_t scaled[kSamples];
+            for (size_t i = 0; i < kSamples; ++i) {
+                float v = float(out[i]) * g;
+                scaled[i] = int16_t(std::max(-32768.0f, std::min(32767.0f, v)));
+            }
+            std::lock_guard<std::mutex> lk(streamMutex);
+            for (size_t i = 0; i < kSamples; ++i) streamPcm.push_back(scaled[i]);
+            const size_t cap = 8000 * 10;
+            if (streamPcm.size() > cap)
+                streamPcm.erase(streamPcm.begin(), streamPcm.begin() + long(streamPcm.size() - cap));
+        }
 
         const auto now = std::chrono::steady_clock::now();
         if (!havePayload || now - lastPayload > std::chrono::seconds(2))
@@ -248,6 +270,10 @@ int ysf_start(YsfCore* c, const char* host, int port) {
         c->source.clear();
         c->status = "connecting";
     }
+    {
+        std::lock_guard<std::mutex> lk(c->streamMutex);
+        c->streamPcm.clear();
+    }
     c->running = true;
     std::string h = host;
     c->worker = std::thread([c, h, port] { c->workerMain(h, port); });
@@ -291,6 +317,26 @@ int ysf_is_running(YsfCore* c) { return c && c->running ? 1 : 0; }
 int ysf_get_packets(YsfCore* c) { return c ? c->packets.load() : 0; }
 int ysf_get_frames(YsfCore* c) { return c ? c->frames.load() : 0; }
 int ysf_get_overs(YsfCore* c) { return c ? c->overs.load() : 0; }
+
+void ysf_set_stream_capture(YsfCore* c, int enabled) {
+    if (!c) return;
+    c->streamCapture = enabled != 0;
+    if (!enabled) {
+        std::lock_guard<std::mutex> lk(c->streamMutex);
+        c->streamPcm.clear();
+    }
+}
+
+int ysf_read_stream_pcm(YsfCore* c, int16_t* out, int max) {
+    if (!c || !out || max <= 0) return 0;
+    std::lock_guard<std::mutex> lk(c->streamMutex);
+    int n = 0;
+    while (n < max && !c->streamPcm.empty()) {
+        out[n++] = c->streamPcm.front();
+        c->streamPcm.pop_front();
+    }
+    return n;
+}
 
 static void copyOut(const std::string& s, char* buf, int n) {
     if (!buf || n <= 0) return;

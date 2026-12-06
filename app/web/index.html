@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b1220">
+  <title>StringsX Remote</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main>
+    <header>
+      <h1>StringsX</h1>
+      <div id="status" class="status">Connecting…</div>
+    </header>
+
+    <section class="card">
+      <div class="row">
+        <span class="label">Reflector</span>
+        <select id="reflector"></select>
+      </div>
+      <div class="row">
+        <span class="label">Room</span>
+        <select id="room"></select>
+      </div>
+      <div class="actions">
+        <button id="connect" class="primary">Connect</button>
+        <button id="disconnect">Disconnect</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="live">
+        <div>
+          <div class="label">Last heard</div>
+          <div id="source" class="value">—</div>
+        </div>
+        <div>
+          <div class="label">Room</div>
+          <div id="roomnow" class="value">—</div>
+        </div>
+      </div>
+      <div class="actions">
+        <button id="listen" class="primary">Listen</button>
+        <button id="mute">Mute</button>
+      </div>
+      <label class="volume">
+        Volume
+        <input id="volume" type="range" min="0" max="200" value="100">
+      </label>
+    </section>
+
+    <p id="error" class="error"></p>
+    <p class="hint">Served locally by StringsX on your Mac. Keep the Mac awake.</p>
+  </main>
+  <script src="/app.js"></script>
+</body>
+</html>

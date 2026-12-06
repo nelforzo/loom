@@ -3,6 +3,8 @@
 #ifndef YSF_CORE_H
 #define YSF_CORE_H
 
+#include <stdint.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -26,6 +28,10 @@ int      ysf_get_packets(YsfCore*);
 int      ysf_get_frames(YsfCore*);
 /* Count of detected transmissions (callsign changes and gaps). */
 int      ysf_get_overs(YsfCore*);
+
+/* Tap decoded 8 kHz PCM for the remote listener. */
+void     ysf_set_stream_capture(YsfCore*, int enabled);
+int      ysf_read_stream_pcm(YsfCore*, int16_t* out, int max);
 /* Copy a NUL-terminated snapshot into buf; never returns NULL. */
 void     ysf_get_status(YsfCore*, char* buf, int n);
 void     ysf_get_source(YsfCore*, char* buf, int n);

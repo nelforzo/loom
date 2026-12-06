@@ -82,6 +82,10 @@ protocol Session: AnyObject {
     func setMuted(_ muted: Bool)
     func setGain(_ gain: Double)
     func setRoom(_ room: RoomRef)
+
+    /// Tap decoded 8 kHz PCM for the remote HTTP listener.
+    func setStreamCapture(_ enabled: Bool)
+    func readStreamPCM(into buffer: UnsafeMutablePointer<Int16>, max: Int) -> Int
 }
 
 /// YSF receive session backed by the C core.
@@ -147,6 +151,15 @@ final class YsfSession: Session {
     func setRoom(_ room: RoomRef) {
         guard let core, case .dgid(let dgid) = room.id else { return }
         ysf_set_room(core, Int32(dgid))
+    }
+
+    func setStreamCapture(_ enabled: Bool) {
+        if let core { ysf_set_stream_capture(core, enabled ? 1 : 0) }
+    }
+
+    func readStreamPCM(into buffer: UnsafeMutablePointer<Int16>, max: Int) -> Int {
+        guard let core else { return 0 }
+        return Int(ysf_read_stream_pcm(core, buffer, Int32(max)))
     }
 
     var status: String {

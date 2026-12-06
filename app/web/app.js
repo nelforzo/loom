@@ -1,0 +1,252 @@
+const token = new URLSearchParams(location.search).get('token') || '';
+const $ = (id) => document.getElementById(id);
+let reflectors = [];
+let statusTimer = null;
+let roomTouched = false;
+
+const audio = {
+  ctx: null,
+  node: null,
+  gain: null,
+  abort: null,
+  running: false,
+  muted: false,
+  level: 1,
+  queue: new Float32Array(0),
+  pos: 0,
+  ratio: 1,
+};
+
+function api(path, options) {
+  const sep = path.includes('?') ? '&' : '?';
+  return fetch(path + sep + 'token=' + encodeURIComponent(token), options);
+}
+
+async function command(body) {
+  const response = await api('/api/command', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  return response.json();
+}
+
+function showError(message) {
+  $('error').textContent = message || '';
+}
+
+async function loadReflectors() {
+  const response = await api('/api/reflectors');
+  reflectors = await response.json();
+  const select = $('reflector');
+  select.innerHTML = '';
+  for (const reflector of reflectors) {
+    const option = document.createElement('option');
+    option.value = JSON.stringify({ host: reflector.host, port: reflector.port });
+    option.textContent = `${reflector.name} (${reflector.host}:${reflector.port})`;
+    select.appendChild(option);
+  }
+  if (reflectors.length) await loadRooms(reflectors[0].host, null);
+}
+
+async function loadRooms(host, selected) {
+  const response = await api('/api/rooms?host=' + encodeURIComponent(host));
+  const rooms = await response.json();
+  const select = $('room');
+  select.innerHTML = '';
+  const def = document.createElement('option');
+  def.value = 'default';
+  def.textContent = 'Default room';
+  select.appendChild(def);
+  for (const room of rooms) {
+    const option = document.createElement('option');
+    option.value = String(room.dgid);
+    option.textContent = `${room.dgid}  ${room.name}`;
+    select.appendChild(option);
+  }
+  if (selected !== null && selected !== undefined && selected >= 0) {
+    select.value = String(selected);
+  } else {
+    select.value = 'default';
+  }
+}
+
+let statusLoading = false;
+
+async function refreshStatus() {
+  if (statusLoading) return;
+  statusLoading = true;
+  try {
+    const status = await (await api('/api/status')).json();
+    $('status').textContent = status.running ? status.status : 'idle';
+    $('source').textContent = status.source || '—';
+    $('roomnow').textContent = status.roomName || 'Default room';
+    if (status.host) {
+      const match = reflectors.find((r) => r.host === status.host && r.port === status.port);
+      if (match) {
+        const value = JSON.stringify({ host: match.host, port: match.port });
+        if ($('reflector').value !== value) {
+          $('reflector').value = value;
+          roomTouched = false;
+          await loadRooms(match.host, status.dgid);
+        } else if (!roomTouched && status.dgid >= 0 && $('room').value !== String(status.dgid)) {
+          $('room').value = String(status.dgid);
+        }
+      }
+    }
+  } catch (error) {
+    $('status').textContent = 'offline';
+  } finally {
+    statusLoading = false;
+  }
+}
+
+async function connect() {
+  showError('');
+  const value = JSON.parse($('reflector').value || 'null');
+  if (!value) { showError('No reflector selected.'); return; }
+  const room = $('room').value;
+  const result = await command({
+    cmd: 'connect', host: value.host, port: value.port,
+    room: room === 'default' ? 'default' : Number(room),
+  });
+  if (result.error) showError(result.error);
+  roomTouched = false;
+  await refreshStatus();
+}
+
+async function disconnect() {
+  await command({ cmd: 'disconnect' });
+  await refreshStatus();
+}
+
+function appendPCM(pcm) {
+  const add = new Float32Array(pcm.length);
+  for (let i = 0; i < pcm.length; i++) add[i] = pcm[i] / 32768;
+  const max = 8000 * 2;
+  if (audio.queue.length + add.length > max) {
+    const drop = audio.queue.length + add.length - max;
+    if (drop >= audio.queue.length) {
+      audio.queue = new Float32Array(0);
+      audio.pos = 0;
+    } else {
+      audio.queue = audio.queue.subarray(drop);
+      audio.pos = Math.max(0, audio.pos - drop);
+    }
+  }
+  const merged = new Float32Array(audio.queue.length + add.length);
+  merged.set(audio.queue);
+  merged.set(add, audio.queue.length);
+  audio.queue = merged;
+}
+
+function createProcessor() {
+  const ctx = new AudioContext();
+  audio.ctx = ctx;
+  audio.ratio = 8000 / ctx.sampleRate;
+  audio.queue = new Float32Array(0);
+  audio.pos = 0;
+
+  const node = ctx.createScriptProcessor(2048, 1, 1);
+  node.onaudioprocess = (event) => {
+    const out = event.outputBuffer.getChannelData(0);
+    let j = 0;
+    while (j < out.length) {
+      const i = Math.floor(audio.pos);
+      if (i + 1 >= audio.queue.length) {
+        for (; j < out.length; j++) out[j] = 0;
+        audio.queue = new Float32Array(0);
+        audio.pos = 0;
+        break;
+      }
+      const f = audio.pos - i;
+      out[j++] = audio.queue[i] * (1 - f) + audio.queue[i + 1] * f;
+      audio.pos += audio.ratio;
+    }
+    const consumed = Math.floor(audio.pos);
+    if (consumed > 0) {
+      audio.queue = audio.queue.subarray(consumed);
+      audio.pos -= consumed;
+    }
+  };
+
+  audio.gain = ctx.createGain();
+  audio.gain.gain.value = audio.muted ? 0 : audio.level;
+  node.connect(audio.gain).connect(ctx.destination);
+  audio.node = node;
+}
+
+async function startListening() {
+  if (audio.running) return;
+  if (!token) { showError('Open this page from the StringsX QR code.'); return; }
+  showError('');
+  createProcessor();
+  await audio.ctx.resume();
+
+  const controller = new AbortController();
+  audio.abort = controller;
+  audio.running = true;
+  $('listen').textContent = 'Stop listening';
+
+  try {
+    const response = await fetch('/stream?token=' + encodeURIComponent(token), { signal: controller.signal });
+    if (!response.ok || !response.body) throw new Error('stream unavailable');
+    const reader = response.body.getReader();
+    let leftover = new Uint8Array(0);
+    while (audio.running) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      const bytes = new Uint8Array(leftover.length + value.length);
+      bytes.set(leftover);
+      bytes.set(value, leftover.length);
+      const samples = Math.floor(bytes.length / 2);
+      if (samples === 0) { leftover = bytes; continue; }
+      const pcm = new Int16Array(bytes.buffer, 0, samples);
+      appendPCM(pcm);
+      leftover = bytes.slice(samples * 2);
+    }
+  } catch (error) {
+    if (audio.running) showError(error.message);
+  } finally {
+    stopListening();
+  }
+}
+
+function stopListening() {
+  audio.running = false;
+  if (audio.abort) { audio.abort.abort(); audio.abort = null; }
+  if (audio.node) { audio.node.disconnect(); audio.node = null; }
+  if (audio.gain) { audio.gain.disconnect(); audio.gain = null; }
+  if (audio.ctx) { audio.ctx.close(); audio.ctx = null; }
+  audio.queue = new Float32Array(0);
+  audio.pos = 0;
+  $('listen').textContent = 'Listen';
+}
+
+function updateVolume() {
+  const percent = Number($('volume').value);
+  audio.level = percent / 100;
+  if (audio.gain) audio.gain.gain.value = audio.muted ? 0 : audio.level;
+}
+
+$('reflector').addEventListener('change', () => {
+  const value = JSON.parse($('reflector').value || 'null');
+  if (value) loadRooms(value.host, null);
+});
+$('room').addEventListener('change', () => { roomTouched = true; });
+$('connect').addEventListener('click', connect);
+$('disconnect').addEventListener('click', disconnect);
+$('listen').addEventListener('click', () => audio.running ? stopListening() : startListening());
+$('mute').addEventListener('click', () => {
+  audio.muted = !audio.muted;
+  $('mute').textContent = audio.muted ? 'Unmute' : 'Mute';
+  if (audio.gain) audio.gain.gain.value = audio.muted ? 0 : audio.level;
+});
+$('volume').addEventListener('input', updateVolume);
+
+if (!token) {
+  showError('Open this page from the StringsX QR code.');
+} else {
+  loadReflectors().then(refreshStatus).catch((error) => showError(error.message));
+  statusTimer = setInterval(refreshStatus, 1000);
+}

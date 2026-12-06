@@ -1,0 +1,101 @@
+# Remote phone/browser access
+
+Status: **implemented**. The Mac app runs a small local HTTP server and serves
+its own mobile web UI. Nothing is published to GitHub Pages or the public
+internet.
+
+## How to use it
+
+1. Open **Remote…** from the StringsX menu.
+2. The server starts on port **8765** and the window shows:
+   - a `.local` URL,
+   - the LAN IP fallback,
+   - a QR code for the `.local` URL.
+3. Open/scan that URL on a phone on the same LAN and press **Listen**.
+4. Use the page to choose a reflector/room and Connect.
+
+The URL contains a random token. Requests without it get `403`.
+
+For access outside the LAN, put the Mac and phone on the same **Tailscale**
+network and open the Tailscale IP URL. Do not port-forward the Mac.
+
+## Architecture
+
+```
+StringsX.app
+  YSF UDP → AMBE+2 decode → PCM
+        │
+        ├─ local HTTP server (RemoteServer, port 8765)
+        │    static UI from Contents/Resources/remote
+        │    chunked 8 kHz s16 PCM on /stream
+        │    JSON status/control
+        └─ RemoteWindow (URL + QR + Start/Stop)
+```
+
+Verified end-to-end: the app connected to US-ECR, the API reported the live
+source, and `/stream` delivered 8 kHz PCM at ~16 KB/s.
+
+The server binds all interfaces, but every sensitive request is token-gated.
+The web UI is served from the same origin, so there is no CORS or mixed-content
+setup and no TLS certificate to manage.
+
+## HTTP API
+
+| Request | Purpose |
+|---|---|
+| `GET /` | static web UI |
+| `GET /stream?token=…` | live PCM stream (chunked) |
+| `GET /api/status?token=…` | connection/state snapshot |
+| `GET /api/reflectors?token=…` | YSF reflector list |
+| `GET /api/rooms?host=…&token=…` | room list for a reflector |
+| `POST /api/command?token=…` | control command (JSON body) |
+
+Commands:
+
+```json
+{"cmd":"connect","host":"166.70.154.78","port":42225,"room":9}
+{"cmd":"connect","host":"…","port":42225,"room":"default"}
+{"cmd":"disconnect"}
+{"cmd":"room","room":9}
+{"cmd":"room","room":"default"}
+{"cmd":"mute","value":true}
+{"cmd":"volume","value":12}
+```
+
+PCM is signed 16-bit little-endian, mono, 8 kHz, in chunked-transfer chunks.
+The browser resamples to the device rate and applies its own volume.
+
+## Web UI
+
+Files in `app/web/` are copied into `StringsX.app/Contents/Resources/remote/`:
+
+| File | Purpose |
+|---|---|
+| `index.html` | mobile page |
+| `style.css` | dark mobile layout |
+| `app.js` | status, reflector/room selection, control, PCM fetch/playback |
+
+Playback uses a `ScriptProcessorNode`, not `AudioWorklet`, because the page is
+served over plain HTTP on a LAN hostname/IP; AudioWorklet requires a secure
+context. The script processor resamples 8 kHz to the context rate and keeps a
+small queue.
+
+## Security notes
+
+- The token is generated once and stored in local preferences.
+- Static files are readable without the token; the APIs and stream are not.
+- Plain HTTP is intentional for LAN/Tailscale use. Do not expose port 8765
+  directly to the public internet.
+- The Mac must be awake and reachable.
+
+## Known limitations
+
+- Browsers may pause audio when the phone screen locks or the tab is
+  backgrounded. Native iOS remains the reliable option for background listening.
+- `ScriptProcessorNode` is deprecated, though widely supported.
+- The audio path uses streaming `fetch`; if a particular Safari version
+  buffers it, the next step is a WebSocket variant of `/stream`.
+- The web UI currently exposes reflector/room/connect and local volume/mute
+  only; favorites and Data & Log are not remoted.
+- One fixed port (8765); no certificate or authentication beyond the token.
+- Tailscale is documented but not automated.
