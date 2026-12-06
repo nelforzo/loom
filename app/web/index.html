@@ -11,8 +11,15 @@
   <main>
     <header>
       <h1>StringsX</h1>
-      <div id="status" class="status">Connecting…</div>
+      <div id="status" class="status">○ idle</div>
     </header>
+
+    <section class="card">
+      <div class="actions">
+        <button id="toggle" class="primary">Connect</button>
+        <button id="mute">Mute</button>
+      </div>
+    </section>
 
     <section class="card">
       <div class="row">
@@ -23,25 +30,12 @@
         <span class="label">Room</span>
         <select id="room"></select>
       </div>
-      <div class="actions">
-        <button id="toggle" class="primary">Connect</button>
-      </div>
     </section>
 
     <section class="card">
-      <div class="live">
-        <div>
-          <div class="label">Last heard</div>
-          <div id="source" class="value">—</div>
-        </div>
-        <div>
-          <div class="label">Room</div>
-          <div id="roomnow" class="value">—</div>
-        </div>
-      </div>
-      <div class="actions">
-        <button id="mute">Mute</button>
-      </div>
+      <div class="label">Last heard</div>
+      <div id="source" class="value">—</div>
+      <canvas id="viz" class="viz"></canvas>
     </section>
 
     <p id="error" class="error"></p>

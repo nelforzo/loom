@@ -19,6 +19,9 @@ const audio = {
   queue: new Float32Array(0),
   pos: 0,
   ratio: 1,
+  analyser: null,
+  vizData: null,
+  vizFrame: null,
 };
 
 function api(path, options) {
@@ -93,7 +96,6 @@ async function refreshStatus() {
       ? (status.activity === 'receiving' ? '● receiving' : '○ idle')
       : '○ idle';
     $('source').textContent = status.source || '—';
-    $('roomnow').textContent = status.roomName || 'Default room';
     updateToggle();
     if (status.host) {
       const match = reflectors.find((r) => r.host === status.host && r.port === status.port);
@@ -207,8 +209,15 @@ function createProcessor() {
 
   audio.gain = ctx.createGain();
   audio.gain.gain.value = audio.muted ? 0 : 1;
-  node.connect(audio.gain).connect(ctx.destination);
+  audio.analyser = ctx.createAnalyser();
+  audio.analyser.fftSize = 1024;
+  audio.vizData = new Uint8Array(audio.analyser.fftSize);
+  node.connect(audio.gain);
+  audio.gain.connect(audio.analyser);
+  audio.analyser.connect(ctx.destination);
   audio.node = node;
+  resizeVisualizer();
+  startVisualizer();
 }
 
 async function startListening() {
@@ -252,6 +261,7 @@ async function startListening() {
 
 function stopListening() {
   audio.running = false;
+  stopVisualizer();
   if (audio.abort) { audio.abort.abort(); audio.abort = null; }
   if (audio.node) { audio.node.disconnect(); audio.node = null; }
   if (audio.gain) { audio.gain.disconnect(); audio.gain = null; }
@@ -271,6 +281,67 @@ $('reflector').addEventListener('change', async () => {
 $('room').addEventListener('change', async () => {
   roomTouched = true;
   if (audio.running) await connect();
+});
+
+function resizeVisualizer() {
+  const canvas = $('viz');
+  if (!canvas) return;
+  const dpr = window.devicePixelRatio || 1;
+  const rect = canvas.getBoundingClientRect();
+  canvas.width = Math.max(1, Math.floor(rect.width * dpr));
+  canvas.height = Math.max(1, Math.floor(rect.height * dpr));
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+
+function startVisualizer() {
+  if (audio.vizFrame || !audio.analyser) return;
+  const loop = () => {
+    drawVisualizer();
+    audio.vizFrame = requestAnimationFrame(loop);
+  };
+  audio.vizFrame = requestAnimationFrame(loop);
+}
+
+function stopVisualizer() {
+  if (audio.vizFrame) cancelAnimationFrame(audio.vizFrame);
+  audio.vizFrame = null;
+  const canvas = $('viz');
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, canvas.clientWidth, canvas.clientHeight);
+}
+
+function drawVisualizer() {
+  const canvas = $('viz');
+  if (!canvas || !audio.analyser) return;
+  const ctx = canvas.getContext('2d');
+  const w = canvas.clientWidth;
+  const h = canvas.clientHeight;
+  if (w < 2 || h < 2) return;
+  ctx.clearRect(0, 0, w, h);
+  audio.analyser.getByteTimeDomainData(audio.vizData);
+  const gradient = ctx.createLinearGradient(0, 0, w, 0);
+  gradient.addColorStop(0, '#ff3b2f');
+  gradient.addColorStop(0.55, '#ffd23f');
+  gradient.addColorStop(1, '#39ff88');
+  ctx.fillStyle = gradient;
+  const step = 5;
+  const bars = Math.floor(w / step);
+  for (let i = 0; i < bars; i++) {
+    const index = Math.floor((i / bars) * audio.vizData.length);
+    const v = (audio.vizData[index] - 128) / 128;
+    const amp = Math.min(1, Math.abs(v) * 2);
+    const bh = Math.max(2, amp * (h - 8));
+    ctx.fillRect(i * step + 1, (h - bh) / 2, 3, bh);
+  }
+  ctx.fillStyle = 'rgba(255,255,255,.07)';
+  ctx.fillRect(0, h / 2, w, 1);
+}
+
+window.addEventListener('resize', () => {
+  resizeVisualizer();
+  if (!audio.running) stopVisualizer();
 });
 
 $('toggle').addEventListener('click', toggleConnection);

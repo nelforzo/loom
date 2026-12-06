@@ -16,7 +16,7 @@ internet.
 4. Choose a reflector/room; switching while connected changes the stream
    automatically. The same button becomes **Disconnect** and stops both
    control and audio. The status shows `● receiving` / `○ idle` like the
-   menu-bar app.
+   menu-bar app, and a red→green LED-style waveform moves with the audio.
 
 The URL contains a random token. Requests without it get `403`.
 
@@ -77,7 +77,7 @@ Files in `app/web/` are copied into `StringsX.app/Contents/Resources/remote/`:
 |---|---|
 | `index.html` | mobile page |
 | `style.css` | dark mobile layout |
-| `app.js` | status, reflector/room selection, control, PCM fetch/playback |
+| `app.js` | status, reflector/room selection, control, PCM fetch/playback, LED visualizer |
 
 Playback uses a `ScriptProcessorNode`, not `AudioWorklet`, because the page is
 served over plain HTTP on a LAN hostname/IP; AudioWorklet requires a secure
