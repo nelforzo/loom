@@ -619,7 +619,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 settings.setRoomID(room.id, for: newTarget)
             }
             if running, target == newTarget {
-                if let room = remoteRoom(command["room"]) {
+                if let room = remoteRoom(command["room"]),
+                   room.id != session?.currentRoomID {
                     if case .defaultRoom = room.id {
                         start(target: newTarget)
                     } else {
@@ -642,10 +643,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 return ["error": "invalid room"]
             }
             settings.setRoomID(room.id, for: target)
-            if case .defaultRoom = room.id {
-                if running { start(target: target) }
-            } else {
-                session?.setRoom(room)
+            if room.id != session?.currentRoomID {
+                if case .defaultRoom = room.id {
+                    if running { start(target: target) }
+                } else {
+                    session?.setRoom(room)
+                }
             }
             return ["ok": true]
         case "mute":
@@ -903,7 +906,7 @@ extension AppDelegate: NSMenuDelegate {
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Data & Log", action: #selector(openData),
                                 keyEquivalent: ""))
-        menu.addItem(NSMenuItem(title: "Remote…", action: #selector(openRemote),
+        menu.addItem(NSMenuItem(title: "Remote", action: #selector(openRemote),
                                 keyEquivalent: ""))
         let callItem = NSMenuItem(title: "Callsign: \(callsign.isEmpty ? "—" : callsign)",
                                   action: #selector(editCallsign), keyEquivalent: "")

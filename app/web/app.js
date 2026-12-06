@@ -3,6 +3,8 @@ const $ = (id) => document.getElementById(id);
 let reflectors = [];
 let statusTimer = null;
 let roomTouched = false;
+let reflectorTouched = false;
+let statusLoading = false;
 
 const audio = {
   ctx: null,
@@ -43,7 +45,7 @@ async function loadReflectors() {
   for (const reflector of reflectors) {
     const option = document.createElement('option');
     option.value = JSON.stringify({ host: reflector.host, port: reflector.port });
-    option.textContent = `${reflector.name} (${reflector.host}:${reflector.port})`;
+    option.textContent = reflector.name;
     select.appendChild(option);
   }
   if (reflectors.length) await loadRooms(reflectors[0].host, null);
@@ -71,8 +73,6 @@ async function loadRooms(host, selected) {
   }
 }
 
-let statusLoading = false;
-
 async function refreshStatus() {
   if (statusLoading) return;
   statusLoading = true;
@@ -85,11 +85,12 @@ async function refreshStatus() {
       const match = reflectors.find((r) => r.host === status.host && r.port === status.port);
       if (match) {
         const value = JSON.stringify({ host: match.host, port: match.port });
-        if ($('reflector').value !== value) {
+        if (!reflectorTouched && $('reflector').value !== value) {
           $('reflector').value = value;
           roomTouched = false;
           await loadRooms(match.host, status.dgid);
-        } else if (!roomTouched && status.dgid >= 0 && $('room').value !== String(status.dgid)) {
+        } else if (!reflectorTouched && !roomTouched && status.dgid >= 0
+                   && $('room').value !== String(status.dgid)) {
           $('room').value = String(status.dgid);
         }
       }
@@ -105,18 +106,24 @@ async function connect() {
   showError('');
   const value = JSON.parse($('reflector').value || 'null');
   if (!value) { showError('No reflector selected.'); return; }
+  if (!audio.running) await startListening();
   const room = $('room').value;
   const result = await command({
     cmd: 'connect', host: value.host, port: value.port,
     room: room === 'default' ? 'default' : Number(room),
   });
-  if (result.error) showError(result.error);
-  roomTouched = false;
+  if (result.error) {
+    showError(result.error);
+  } else {
+    reflectorTouched = false;
+    roomTouched = false;
+  }
   await refreshStatus();
 }
 
 async function disconnect() {
   await command({ cmd: 'disconnect' });
+  stopListening();
   await refreshStatus();
 }
 
@@ -179,14 +186,17 @@ function createProcessor() {
 async function startListening() {
   if (audio.running) return;
   if (!token) { showError('Open this page from the StringsX QR code.'); return; }
-  showError('');
-  createProcessor();
-  await audio.ctx.resume();
+  try {
+    createProcessor();
+    await audio.ctx.resume();
+  } catch (error) {
+    showError(error.message);
+    return;
+  }
 
   const controller = new AbortController();
   audio.abort = controller;
   audio.running = true;
-  $('listen').textContent = 'Stop listening';
 
   try {
     const response = await fetch('/stream?token=' + encodeURIComponent(token), { signal: controller.signal });
@@ -220,7 +230,6 @@ function stopListening() {
   if (audio.ctx) { audio.ctx.close(); audio.ctx = null; }
   audio.queue = new Float32Array(0);
   audio.pos = 0;
-  $('listen').textContent = 'Listen';
 }
 
 function updateVolume() {
@@ -229,14 +238,21 @@ function updateVolume() {
   if (audio.gain) audio.gain.gain.value = audio.muted ? 0 : audio.level;
 }
 
-$('reflector').addEventListener('change', () => {
+$('reflector').addEventListener('change', async () => {
+  reflectorTouched = true;
   const value = JSON.parse($('reflector').value || 'null');
-  if (value) loadRooms(value.host, null);
+  if (!value) return;
+  await loadRooms(value.host, null);
+  if (audio.running) await connect();
 });
-$('room').addEventListener('change', () => { roomTouched = true; });
+
+$('room').addEventListener('change', async () => {
+  roomTouched = true;
+  if (audio.running) await connect();
+});
+
 $('connect').addEventListener('click', connect);
 $('disconnect').addEventListener('click', disconnect);
-$('listen').addEventListener('click', () => audio.running ? stopListening() : startListening());
 $('mute').addEventListener('click', () => {
   audio.muted = !audio.muted;
   $('mute').textContent = audio.muted ? 'Unmute' : 'Mute';

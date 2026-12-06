@@ -6,13 +6,15 @@ internet.
 
 ## How to use it
 
-1. Open **Remote…** from the StringsX menu.
+1. Open **Remote** from the StringsX menu.
 2. The server starts on port **8765** and the window shows:
    - a `.local` URL,
    - the LAN IP fallback,
    - a QR code for the `.local` URL.
-3. Open/scan that URL on a phone on the same LAN and press **Listen**.
-4. Use the page to choose a reflector/room and Connect.
+3. Open/scan that URL on a phone on the same LAN and press **Connect**
+   (Connect starts the audio stream as well).
+4. Choose a reflector/room; switching while connected changes the stream
+   automatically. **Disconnect** stops both control and audio.
 
 The URL contains a random token. Requests without it get `403`.
 
