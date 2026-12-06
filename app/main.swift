@@ -479,7 +479,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var subtitleModelDir: String {
         FileManager.default.urls(for: .applicationSupportDirectory,
                                  in: .userDomainMask)[0]
-            .appendingPathComponent("StringsX/models/sherpa-onnx-streaming-multilingual")
+            .appendingPathComponent("StringsX/models/sherpa-onnx-streaming-en")
             .path
     }
 
@@ -498,7 +498,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let alert = NSAlert()
             alert.messageText = "Subtitles model not installed"
             alert.informativeText = "Run tools/fetch_subtitle_model.sh (or make "
-                + "subtitles-model) to download the ~340 MB model, then enable "
+                + "subtitles-model) to download the ~72 MB English model, then enable "
                 + "Subtitles again."
             alert.runModal()
             return

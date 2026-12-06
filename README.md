@@ -59,9 +59,9 @@ the YSF one, and this file for the condensed summary.
 - **Subtitles (English)**: optional live captions in a click-through strip
   centred below the menu bar, limited to 50% of the screen width, with a
   pinned callsign and a scrolling ticker. A locally run sherpa-onnx streaming
-  model consumes the decoded 8 kHz PCM on the CPU; `make subtitles-model`
-  downloads the model once. Japanese is deferred; ASR accuracy on radio audio
-  is best-effort.
+  **English** model (Kroko, ~72 MB, CC-BY-SA) consumes the decoded 8 kHz PCM on
+  the CPU; `make subtitles-model` downloads it once. Japanese is deferred;
+  ASR accuracy on radio audio is best-effort.
 - **Data & Log**: read-only view of a YSF/Pa7lim reflector's data rooms — the
   text-message tail and the picture gallery published by the dashboard. It
   polls `/api/messages.json` and scrapes `/pictures.php`; nothing is sent and
@@ -179,7 +179,7 @@ artifacts/             ignored: vendor builds, captures, snapshots
 make                 # builds StringsX.app (fetches mbevocoder/sherpa deps)
 make run             # opens the app
 make cli             # builds ./ysf_rx
-make subtitles-model # downloads the ~340 MB sherpa-onnx subtitle model
+make subtitles-model # downloads the ~72 MB English Kroko subtitle model
 ```
 
 Requirements: macOS with Command Line Tools, CMake, `git`. SwiftUI macros are

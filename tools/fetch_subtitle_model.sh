@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Downloads the sherpa-onnx streaming multilingual model used for subtitles.
-# About 340 MB. The files are renamed to the stable names the app expects.
+# Downloads the English-only Kroko streaming model used for subtitles.
+# About 71 MB. Community model, CC-BY-SA (see Banafo/Kroko-ASR on Hugging Face).
 set -euo pipefail
 
-DEST="${1:-$HOME/Library/Application Support/StringsX/models/sherpa-onnx-streaming-multilingual}"
-BASE="https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-ar_en_id_ja_ru_th_vi_zh-2025-02-10/resolve/main"
+DEST="${1:-$HOME/Library/Application Support/StringsX/models/sherpa-onnx-streaming-en}"
+BASE="https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06/resolve/main"
 
 mkdir -p "$DEST"
 
@@ -15,20 +15,20 @@ have_all() {
 }
 
 if have_all; then
-  echo "Subtitles model already present in: $DEST"
+  echo "English subtitles model already present in: $DEST"
   exit 0
 fi
 
 fetch() {
-  local src="$1" dst="$2"
-  echo "Downloading $dst ..."
-  curl -fL --retry 3 --progress-bar -o "$DEST/$dst.part" "$BASE/$src"
-  mv "$DEST/$dst.part" "$DEST/$dst"
+  local name="$1"
+  echo "Downloading $name ..."
+  curl -fL --retry 3 --progress-bar -o "$DEST/$name.part" "$BASE/$name"
+  mv "$DEST/$name.part" "$DEST/$name"
 }
 
-fetch "tokens.txt" "tokens.txt"
-fetch "encoder-epoch-75-avg-11-chunk-16-left-128.int8.onnx" "encoder.onnx"
-fetch "decoder-epoch-75-avg-11-chunk-16-left-128.onnx" "decoder.onnx"
-fetch "joiner-epoch-75-avg-11-chunk-16-left-128.int8.onnx" "joiner.onnx"
+fetch "tokens.txt"
+fetch "encoder.onnx"
+fetch "decoder.onnx"
+fetch "joiner.onnx"
 
-echo "Subtitles model installed in: $DEST"
+echo "English subtitles model installed in: $DEST"
