@@ -15,6 +15,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var subtitlePumpTimer: Timer?
     private var subtitleHideTimer: Timer?
     private var subtitleLastText = ""
+    private var subtitleSpeaker = ""
     private var subtitleLoading = false
     private var subtitleGeneration = 0
     private var notedKey: String?
@@ -499,7 +500,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         subtitleGeneration += 1
         let generation = subtitleGeneration
         let dir = subtitleModelDir
-        subtitlePanel.show(text: "Loading subtitles model…",
+        subtitlePanel.show(station: "", text: "Loading subtitles model…",
                            on: statusItem.button?.window?.screen)
 
         DispatchQueue.global(qos: .utility).async { [weak self] in
@@ -531,7 +532,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self.subtitleAsr = handle
                 self.session?.setSubtitleCapture(true)
                 self.startSubtitlePump()
-                self.subtitlePanel.show(text: "Subtitles ready",
+                self.subtitlePanel.show(station: "", text: "Subtitles ready",
                                         on: self.statusItem.button?.window?.screen)
                 self.scheduleSubtitleHide(after: 1.5)
             }
@@ -551,6 +552,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             subtitleAsr = nil
         }
         subtitleLastText = ""
+        subtitleSpeaker = ""
         subtitlePanel.hidePanel()
     }
 
@@ -565,6 +567,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func pumpSubtitles() {
         guard let asr = subtitleAsr, let session else { return }
+        let speaker = session.source.trimmingCharacters(in: .whitespaces)
+        if !speaker.isEmpty, speaker != subtitleSpeaker {
+            subtitleSpeaker = speaker
+            subtitleLastText = ""
+            subtitle_asr_reset(asr)
+            subtitlePanel.clear(station: speaker)
+            return
+        }
+
         var pcm = [Int16](repeating: 0, count: 1600)
         let n = pcm.withUnsafeMutableBufferPointer { buf in
             session.readSubtitlePCM(into: buf.baseAddress!, max: buf.count)
@@ -579,11 +590,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         subtitle_asr_get_text(asr, &text, 512)
         let recognized = String(cString: text)
         guard !recognized.isEmpty else { return }
-        let speaker = session.source.trimmingCharacters(in: .whitespaces)
-        let line = speaker.isEmpty ? recognized : "\(speaker): \(recognized)"
-        if line != subtitleLastText {
-            subtitleLastText = line
-            subtitlePanel.show(text: line, on: statusItem.button?.window?.screen)
+        if recognized != subtitleLastText {
+            subtitleLastText = recognized
+            subtitlePanel.show(station: subtitleSpeaker, text: recognized,
+                               on: statusItem.button?.window?.screen)
             scheduleSubtitleHide(after: 6.0)
         }
     }

@@ -19,6 +19,9 @@ void subtitle_asr_destroy(SubtitleAsr*);
 /// Enqueue 8 kHz mono signed 16-bit PCM. Never blocks on decoding.
 void subtitle_asr_push(SubtitleAsr*, const int16_t* pcm, int n);
 
+/// Drop queued audio and clear the recognizer state (new speaker).
+void subtitle_asr_reset(SubtitleAsr*);
+
 /// Copy the latest partial text into buf; returns the byte length.
 int subtitle_asr_get_text(SubtitleAsr*, char* buf, int n);
 

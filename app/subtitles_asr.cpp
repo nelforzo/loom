@@ -3,6 +3,7 @@
 #include "sherpa-onnx/c-api/c-api.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstring>
@@ -21,6 +22,7 @@ struct SubtitleAsr {
     std::mutex m;
     std::condition_variable cv;
     std::deque<int16_t> pcm;
+    std::atomic<bool> resetRequested{false};
     bool running = true;
     std::string text;
 
@@ -38,8 +40,12 @@ struct SubtitleAsr {
         while (true) {
             {
                 std::unique_lock<std::mutex> lk(m);
-                cv.wait(lk, [this] { return !running || !pcm.empty(); });
+                cv.wait(lk, [this] { return !running || resetRequested || !pcm.empty(); });
                 if (!running) return;
+                if (resetRequested.exchange(false)) {
+                    SherpaOnnxOnlineStreamReset(recognizer, stream);
+                    continue;
+                }
                 const size_t want = 1600;  // 0.2 s at 8 kHz
                 const size_t take = std::min(want, pcm.size());
                 samples.assign(pcm.begin(), pcm.begin() + long(take));
@@ -124,6 +130,17 @@ SubtitleAsr* subtitle_asr_create(const char* model_dir, int num_threads) {
 
 void subtitle_asr_destroy(SubtitleAsr* asr) {
     delete asr;
+}
+
+void subtitle_asr_reset(SubtitleAsr* asr) {
+    if (!asr) return;
+    {
+        std::lock_guard<std::mutex> lk(asr->m);
+        asr->pcm.clear();
+        asr->text.clear();
+        asr->resetRequested = true;
+    }
+    asr->cv.notify_one();
 }
 
 void subtitle_asr_push(SubtitleAsr* asr, const int16_t* pcm, int n) {
