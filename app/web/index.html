@@ -35,7 +35,10 @@
     <section class="card">
       <div class="label">Last heard</div>
       <div id="source" class="value">—</div>
-      <canvas id="viz" class="viz"></canvas>
+      <div class="viz-wrap">
+        <canvas id="viz" class="viz"></canvas>
+        <button id="viz-start" class="viz-overlay" hidden>Tap to start listening</button>
+      </div>
     </section>
 
     <p id="error" class="error"></p>

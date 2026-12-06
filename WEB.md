@@ -14,11 +14,15 @@ internet.
 3. Open/scan that URL on a phone on the same LAN and press **Connect**
    (Connect starts the audio stream as well).
 4. Choose a reflector/room; switching while connected changes the stream
-   automatically. The button is **Connect** when disconnected, **Listen**
-   when the Mac is already connected but phone audio is off, and
-   **Disconnect** while phone audio is running. The status shows a green
-   `● receiving` / dim `○ idle` like the menu-bar app, and a red→green
-   LED-style waveform moves with the audio.
+   automatically. The button is **Connect** when disconnected and
+   **Disconnect** while connected. The status shows a green `● receiving` /
+   dim `○ idle` like the menu-bar app, and a red→green LED-style waveform
+   moves with the audio.
+
+   If the Mac is already connected when the page opens, the waveform shows a
+   **Tap to start listening** overlay. Tapping it starts phone audio; pressing
+   Connect from a disconnected state starts audio automatically, so the
+   overlay is not needed after a normal connect/disconnect toggle.
 
 Selecting a favorite on the Mac updates the phone's reflector and room
 selectors automatically.
@@ -108,9 +112,9 @@ small queue.
 - The audio path uses streaming `fetch`; if a particular Safari version
   buffers it, the next step is a WebSocket variant of `/stream`.
 - The web UI currently exposes reflector/room selection, a single
-  Connect/Listen/Disconnect toggle and local mute; favorites and Data & Log
-  are not controlled from the phone, but Mac-side changes are reflected.
-  Volume uses the phone's own controls.
+  Connect/Disconnect toggle and local mute; favorites and Data & Log are not
+  controlled from the phone, but Mac-side changes are reflected. Volume uses
+  the phone's own controls.
 - The phone stream reconnects automatically if the HTTP stream drops; it also
   resumes the audio context when the page becomes visible again.
 - One fixed port (8765); no certificate or authentication beyond the token.

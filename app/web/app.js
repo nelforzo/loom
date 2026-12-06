@@ -79,15 +79,11 @@ async function loadRooms(host, selected) {
 function updateToggle() {
   if (busy) return;
   const toggle = $('toggle');
-  let label = 'Connect';
-  let disconnectState = false;
-  if (lastRunning) {
-    label = audio.running ? 'Disconnect' : 'Listen';
-    disconnectState = audio.running;
-  }
-  toggle.textContent = label;
-  toggle.classList.toggle('primary', !disconnectState);
-  toggle.classList.toggle('danger', disconnectState);
+  toggle.textContent = lastRunning ? 'Disconnect' : 'Connect';
+  toggle.classList.toggle('primary', !lastRunning);
+  toggle.classList.toggle('danger', lastRunning);
+  const overlay = $('viz-start');
+  if (overlay) overlay.hidden = !(lastRunning && !audio.running);
 }
 
 async function refreshStatus() {
@@ -133,7 +129,9 @@ async function connect() {
 
 async function disconnect() {
   await command({ cmd: 'disconnect' });
+  lastRunning = false;
   stopListening();
+  updateToggle();
 }
 
 async function toggleConnection() {
@@ -142,8 +140,7 @@ async function toggleConnection() {
   const toggle = $('toggle');
   toggle.disabled = true;
   try {
-    if (lastRunning && !audio.running) await startListening();
-    else if (lastRunning) await disconnect();
+    if (lastRunning) await disconnect();
     else await connect();
   } finally {
     busy = false;
@@ -349,6 +346,7 @@ window.addEventListener('resize', () => {
 });
 
 $('toggle').addEventListener('click', toggleConnection);
+$('viz-start').addEventListener('click', () => startListening());
 $('mute').addEventListener('click', () => {
   audio.muted = !audio.muted;
   $('mute').textContent = audio.muted ? 'Unmute' : 'Mute';
