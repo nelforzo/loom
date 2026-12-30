@@ -9,10 +9,9 @@ CORE_SRC := app/engine.cpp app/ysfcore.cpp tools/ysf_dn.cpp \
             third_party/ysf/YSFConvolution.cpp third_party/ysf/Golay24128.cpp \
             third_party/ysf/CRCenc.cpp third_party/ysf/YSFFICH.cpp
 CORE_OBJ := $(CORE_SRC:.cpp=.o)
-ICONSET  := build/AppIcon.iconset
-ICON     := build/AppIcon.icns
+ICON     := app/AppIcon.icns
 
-.PHONY: all run clean cli
+.PHONY: all run clean cli icon
 
 all: $(BIN)
 
@@ -26,14 +25,13 @@ $(MBE):
 %.o: %.cpp
 	clang++ $(CXXFLAGS) -c $< -o $@
 
-$(ICON): loom.jpg
-	@rm -rf $(ICONSET)
-	@mkdir -p $(ICONSET)
-	@for s in 16 32 128 256 512; do \
-	    sips -s format png -z $$s $$s $< --out $(ICONSET)/icon_$${s}x$${s}.png >/dev/null; \
-	    sips -s format png -z $$((s * 2)) $$((s * 2)) $< --out $(ICONSET)/icon_$${s}x$${s}@2x.png >/dev/null; \
-	done
-	@iconutil -c icns $(ICONSET) -o $@
+# Compact icon: 32/64/128/256/512 px, palette-quantized.  The result is
+# committed so a normal build needs no image tools; regenerate with `make icon`.
+$(ICON): loom.jpg tools/make_icns.py tools/round_icon.swift
+	@tools/make_icns.py $< $@
+
+icon:
+	@tools/make_icns.py loom.jpg $(ICON)
 
 SWIFT_SRC := app/main.swift app/Directory.swift app/Data.swift app/Session.swift \
              app/Settings.swift app/Peanut.swift app/Favorites.swift

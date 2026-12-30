@@ -171,10 +171,15 @@ artifacts/             ignored: vendor builds, captures, snapshots
 make                 # builds loom.app (fetches mbevocoder/sherpa deps)
 make run             # opens the app
 make cli             # builds ./ysf_rx
+make icon            # rebuild app/AppIcon.icns from loom.jpg
 ```
 
 Requirements: macOS with Command Line Tools, CMake, `git`. SwiftUI macros are
 **not** available without Xcode, which is why the app is AppKit.
+
+The icon is a committed, compact 32/64/128/256/512 px `.icns` (~48 KB).
+`make icon` regenerates it; `pngquant` and `oxipng` (Homebrew) are optional and
+shrink it ~7x, otherwise `sips` alone is used.
 
 CLI examples:
 
